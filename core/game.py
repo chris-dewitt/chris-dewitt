@@ -26,6 +26,7 @@ from renderer.vector_renderer import VectorRenderer
 from renderer.hud_renderer import HUDRenderer
 from renderer.terminal_renderer import TerminalRenderer
 from renderer.cockpit_renderer import CockpitRenderer
+from renderer.music_subtitle_renderer import MusicSubtitleRenderer
 from audio.audio_manager import (
     AudioManager,
     SCENE_MENU, SCENE_FLIGHT, SCENE_TERMINAL, SCENE_DELIVERY,
@@ -101,6 +102,8 @@ class Game:
             self.screen, self.ship, self.run_mgr, self.meta
         )
         self.audio = AudioManager()
+
+        self.music_subs = MusicSubtitleRenderer(S.SCREEN_W, S.SCREEN_H)
 
         # CRT power-down scene transitions
         self.transition = TransitionManager()
@@ -1089,6 +1092,11 @@ class Game:
 
         if self.states.state == GameState.PAUSED:
             self._render_pause_overlay()
+
+        # Phase H — music subtitle channel sits above gameplay, below the
+        # CRT transition overlay so it stays readable during scene wipes.
+        self.music_subs.update(self._dt)
+        self.music_subs.draw(self.screen)
 
         # CRT power-down overlay (no-op when no transition is active)
         self.transition.draw(self.screen, self._dt)

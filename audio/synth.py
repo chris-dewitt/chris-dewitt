@@ -742,6 +742,153 @@ def barge_motif(duration: float = 4.0) -> pygame.mixer.Sound:
     return _to_sound(w.clip(-1.0, 1.0))
 
 
+def dock_control_chirp(cleared: bool = True) -> pygame.mixer.Sound:
+    """Aliveness Phase H.1 — Dock Control radio chirp (G.2).
+
+    Two-syllable radio squelch:
+      cleared=True   → low click + clean low-mid sine tone (open channel).
+      cleared=False  → low click + dissonant minor-2nd interval (warning).
+    """
+    click_dur = 0.045
+    n_click = int(SAMPLE_RATE * click_dur)
+    click_env = np.exp(-np.linspace(0.0, click_dur, n_click) * 90.0)
+    click = (np.random.uniform(-1.0, 1.0, n_click) * 0.6
+             + np.sin(_2PI * 1800.0 * np.linspace(0.0, click_dur, n_click)) * 0.18)
+    click *= click_env
+
+    body_dur = 0.42 if cleared else 0.54
+    n_body = int(SAMPLE_RATE * body_dur)
+    t_b = np.linspace(0.0, body_dur, n_body, endpoint=False)
+    if cleared:
+        body = (np.sin(_2PI * 420.0 * t_b) * 0.42
+                + np.sin(_2PI * 840.0 * t_b) * 0.18)
+    else:
+        # Dissonant minor-second (440 + 466) — radio "uh-oh" sound.
+        body = (np.sin(_2PI * 440.0 * t_b) * 0.34
+                + np.sin(_2PI * 466.16 * t_b) * 0.30
+                + np.sin(_2PI * 220.0 * t_b) * 0.12)
+    body *= np.exp(-t_b * 2.8) * 0.92
+    body += np.random.uniform(-1.0, 1.0, n_body) * 0.045  # radio hash
+
+    total_n = n_click + int(SAMPLE_RATE * 0.025) + n_body
+    w = np.zeros(total_n, dtype=np.float32)
+    w[:n_click] += click.astype(np.float32)
+    off = n_click + int(SAMPLE_RATE * 0.025)
+    w[off:off + n_body] += body.astype(np.float32)
+    peak = float(np.max(np.abs(w)))
+    if peak > 0:
+        w = w / peak * 0.78
+    return _to_sound(w.clip(-1.0, 1.0))
+
+
+def corridor_shortcut_thwip() -> pygame.mixer.Sound:
+    """Aliveness Phase H.1 — Corridor shortcut chime (G.7).
+
+    A bright ascending two-note arpeggio (E5 → A5) with a soft whoosh —
+    sells the warp-forward as a *bought* outcome rather than a glitch.
+    """
+    duration = 0.55
+    n = int(SAMPLE_RATE * duration)
+    t = np.linspace(0.0, duration, n, endpoint=False)
+
+    # Ascending pitch sweep — 660 Hz to 880 Hz over the duration
+    sweep = np.linspace(660.0, 880.0, n)
+    phase = np.cumsum(_2PI * sweep / SAMPLE_RATE)
+    tone = np.sin(phase) * 0.45 + np.sin(phase * 2) * 0.18
+
+    # Whoosh tail — bandpassed noise sweeping with the tone
+    noise = np.random.uniform(-1.0, 1.0, n) * 0.28
+    whoosh_env = np.linspace(0.0, 1.0, n) ** 1.5
+    noise *= whoosh_env
+
+    env = np.exp(-t * 2.2)
+    w = (tone + noise) * env * 0.78
+    return _to_sound(w.clip(-1.0, 1.0).astype(np.float32))
+
+
+def corridor_pressure_beep(urgency: float = 0.5) -> pygame.mixer.Sound:
+    """Aliveness Phase H.1 — Corridor time-pressure warning beep (G.10).
+
+    Single short beep that gets sharper as urgency rises (0..1).
+    Caller pulses this faster as the time pressure shrinks; renderer also
+    pulses the HUD bar to match.
+    """
+    urgency = max(0.0, min(1.0, urgency))
+    duration = 0.18
+    n = int(SAMPLE_RATE * duration)
+    t = np.linspace(0.0, duration, n, endpoint=False)
+    base_freq = 540.0 + 280.0 * urgency
+    tone = (np.sin(_2PI * base_freq * t) * 0.50
+            + np.sin(_2PI * base_freq * 2.0 * t) * 0.18)
+    env = np.exp(-t * 14.0)
+    w = tone * env * (0.6 + 0.35 * urgency)
+    return _to_sound(w.clip(-1.0, 1.0).astype(np.float32))
+
+
+def bax_panic_harmonica(duration: float = 2.6) -> pygame.mixer.Sound:
+    """Aliveness Phase H.2 — Bax's panic harmonica wail.
+
+    Triggered by EVT_BAX_HARMONICA (F.4) when hull first drops below 10%
+    on a run. Different from the normal blues-lick pool: this is a longer
+    held wail, bent up a semitone over its length, with a heavy breath
+    overtone so the listener hears Bax exhaling into the harp. The phrase
+    is 2.6s by default — long enough to actually feel like a moment, short
+    enough to not overstay if the player is also being shot at.
+
+    Voicing: A2 → Bb2 → A2 bend, with a thin G2 drone underneath. The
+    bend is achieved by walking the fundamental frequency over time; the
+    drone gives the wail a bluesy minor-second tension against the bent
+    top voice. We deliberately add ~3.5% wideband breath noise — Bax has
+    a smoker's lung capacity.
+    """
+    from audio.blues_licks import _NOTES
+    n = max(SAMPLE_RATE // 4, int(SAMPLE_RATE * duration))
+    t = np.linspace(0.0, duration, n, endpoint=False)
+
+    # Bent top voice — start at A2, push to Bb2 (one semitone, ~5.95% up)
+    # over the first 55% of the phrase, then ease back. -8 cents flat
+    # overall to keep Bax's signature out-of-tune harp.
+    base = _NOTES['A2'] * 0.9954
+    bend_curve = np.where(
+        t < duration * 0.55,
+        np.linspace(0.0, 1.0, n) ** 2.0,
+        1.0 - (np.linspace(0.0, 1.0, n) - 0.55) / 0.45,
+    )
+    bend_curve = np.clip(bend_curve, 0.0, 1.0)
+    pitch = base * (1.0 + 0.0595 * bend_curve)
+    vibrato = 1.0 + 0.020 * np.sin(_2PI * 5.0 * t)
+    pitch = pitch * vibrato
+
+    phase = np.cumsum(_2PI * pitch / SAMPLE_RATE)
+    top = (np.sin(phase) * 0.52
+           + np.sin(phase * 2) * 0.21
+           + np.sin(phase * 3) * 0.10
+           + np.sin(phase * 4) * 0.04)
+
+    # Thin drone a perfect fourth below — bluesy weight under the wail.
+    drone_freq = _NOTES['E2'] * 0.9954
+    drone_phase = np.cumsum(_2PI * drone_freq * vibrato / SAMPLE_RATE)
+    drone = (np.sin(drone_phase) * 0.18 + np.sin(drone_phase * 2) * 0.06)
+
+    # Heavy breath noise — high-frequency air leakage from the harp.
+    breath = np.random.uniform(-1.0, 1.0, n) * 0.035
+
+    # Slow envelope: 220 ms attack, long sustain, slow release. The
+    # release fades to silence so the lick rings out into the cockpit.
+    env = np.ones(n, dtype=np.float32)
+    attack  = min(int(SAMPLE_RATE * 0.22), n // 3)
+    release = min(int(SAMPLE_RATE * 0.50), n // 3)
+    if attack > 0:
+        env[:attack] = np.linspace(0.0, 1.0, attack) ** 1.4
+    if release > 0:
+        env[-release:] *= np.linspace(1.0, 0.0, release) ** 1.2
+
+    w = (top + drone + breath) * env * 0.78
+    # Final soft-clip and normalise so the wail is consistently loud.
+    w = np.tanh(w * 1.15) * 0.92
+    return _to_sound(w.clip(-1.0, 1.0).astype(np.float32))
+
+
 def decanting_printer(n_clicks: int = 6) -> pygame.mixer.Sound:
     """
     Receipt printer SFX for the decanting death sequence.

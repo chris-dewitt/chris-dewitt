@@ -153,3 +153,11 @@ EVT_DOCK_CONTROL       = "dock_control"        # payload: clearance (bool), mess
 EVT_CORRIDOR_SHORTCUT  = "corridor_shortcut"   # payload: npc_id, cost, chapter
 # G.10 — Corridor time-pressure overlay active (gas leak / dock closing).
 EVT_CORRIDOR_PRESSURE  = "corridor_pressure"   # payload: kind (str), seconds_left (float)
+
+# ── Aliveness Phase H — Audio & Soundtrack ───────────────────────────
+# H.1 — Music subtitle channel (Plan §7.5.1). Bracketed, italic, dim
+# amber-grey, lower-third. Distinct from Bax cockpit speech.
+#   text:       what to show (no surrounding brackets — renderer adds them)
+#   duration_s: how long to hold the line (default ~3.5s in renderer)
+#   color:      "amber" (default), "red", "grey" — renderer maps to palette
+EVT_MUSIC_SUBTITLE     = "music_subtitle"      # payload: text, duration_s, color

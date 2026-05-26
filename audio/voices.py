@@ -49,6 +49,41 @@ _SPEAKER_ALIASES: dict[str, str] = {
     "dock_7": "dock_7",
     "galactic infra.": "union_dispatcher",
     "galactic infra": "union_dispatcher",
+    # Aliveness Phase H.4 — B.6 Union reps. Each gets a profile distinct
+    # from Gary's cigarette-burn baritone so the player hears who they
+    # are talking to before the typewriter speaker name lands.
+    "edmund": "edmund",
+    "edmund marlowe": "edmund",
+    "marlowe": "edmund",
+    "idealist": "edmund",
+    "idealist rep": "edmund",
+    "idealist_rep": "edmund",
+    "vince": "vince",
+    "vince brogan": "vince",
+    "brogan": "vince",
+    "two-tap": "vince",
+    "corrupt": "vince",
+    "corrupt rep": "vince",
+    "corrupt_rep": "vince",
+    # Aliveness Phase H.4 — aliases for NPCs already shipped without
+    # explicit voice profiles. They get their own formant signatures
+    # below so opening their terminal sounds different from a stranger.
+    "mira voss": "mira_voss",
+    "mira_voss": "mira_voss",
+    "voss": "mira_voss",
+    "dray": "dray",
+    "lost frequency": "lost_frequency",
+    "lost_frequency": "lost_frequency",
+    "frequency": "lost_frequency",
+    "nova soma": "nova_soma",
+    "nova_soma": "nova_soma",
+    "nova soma collections": "nova_soma",
+    "collections": "nova_soma",
+    "nervous fence": "nervous_fence",
+    "nervous_fence": "nervous_fence",
+    "cargo inspector": "cargo_inspector",
+    "cargo_inspector": "cargo_inspector",
+    "inspector": "cargo_inspector",
     "unknown": "default",
     "system": "default",
     "you": "default",
@@ -237,6 +272,67 @@ _VOICES: dict[str, VoiceProfile] = {
         80, 230, 170, 560, 0.10,
         (1.0, 0.35, 0.12, 0.04),
         (0.005, 0.20, 0.62, 0.30),
+    ),
+    # Aliveness Phase H.4 — Edmund Marlowe (Idealist Union Rep, B.6).
+    # Earnest, articulate, true-believer. Tenor placement higher than
+    # Gary's, clean formants (no comm crush), a touch of vibrato to sell
+    # the rehearsed-Union-charter delivery.
+    "edmund": VoiceProfile(
+        72, 295, 240, 1100, 0.06,
+        (1.0, 0.62, 0.30, 0.12, 0.05),
+        (0.006, 0.20, 0.58, 0.34),
+        vibrato_hz=4.6, vibrato_depth=0.025,
+    ),
+    # Aliveness Phase H.4 — Vince Brogan (Corrupt Union Rep, B.6).
+    # Gravelly, brash, cynical. Lower fundamental than Gary, broader
+    # noise band for the cigar-rasp, light comm static for the off-books
+    # radio he uses to take bribe calls.
+    "vince": VoiceProfile(
+        92, 175, 130, 780, 0.38,
+        (1.0, 0.68, 0.40, 0.18, 0.08),
+        (0.012, 0.30, 0.50, 0.40),
+        bp_lo_end=160, bp_hi_end=640,
+        wobble_hz=1.8, wobble_depth=0.03,
+        comm_static=True,
+    ),
+    # Aliveness Phase H.4 — additional shipped NPCs without bespoke
+    # profiles. Each gets a distinct fundamental + filter so the player
+    # can name a voice across the campaign even with audio-only context.
+    "mira_voss": VoiceProfile(
+        66, 470, 320, 1320, 0.10,
+        (1.0, 0.52, 0.24, 0.10),
+        (0.004, 0.18, 0.52, 0.34),
+        vibrato_hz=5.2, vibrato_depth=0.030,
+    ),
+    "dray": VoiceProfile(
+        86, 215, 150, 720, 0.20,
+        (1.0, 0.58, 0.28, 0.12, 0.05),
+        (0.010, 0.26, 0.55, 0.38),
+        bp_lo_end=200, bp_hi_end=900,
+    ),
+    "lost_frequency": VoiceProfile(
+        58, 340, 200, 1500, 0.30,
+        (1.0, 0.66, 0.34, 0.18, 0.08),
+        (0.003, 0.22, 0.40, 0.50),
+        wobble_hz=0.9, wobble_depth=0.06,
+        comm_static=True, comm_crush=True,
+    ),
+    "nova_soma": VoiceProfile(
+        78, 260, 200, 820, 0.08,
+        (1.0, 0.46, 0.18, 0.06),
+        (0.006, 0.20, 0.62, 0.30),
+        vibrato_hz=3.2, vibrato_depth=0.018,
+    ),
+    "nervous_fence": VoiceProfile(
+        62, 350, 220, 1050, 0.18,
+        (1.0, 0.56, 0.22),
+        (0.004, 0.14, 0.42, 0.38),
+        wobble_hz=4.5, wobble_depth=0.05,
+    ),
+    "cargo_inspector": VoiceProfile(
+        82, 235, 175, 600, 0.12,
+        (1.0, 0.42, 0.16, 0.06),
+        (0.007, 0.22, 0.60, 0.32),
     ),
     "default": VoiceProfile(
         62, 430, 290, 1050, 0.16,

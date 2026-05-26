@@ -35,6 +35,8 @@
 | 19 | Aliveness Phase E | Story/world persistence E.1–E.5 | **Code/test complete** May 25 2026 |
 | 20 | Aliveness Phase F | Bax depth F.1–F.7 | **Code/test complete** May 26 2026 |
 | 21 | Aliveness Phase G | Landing + corridor G.1–G.10 (incl. `CorridorMutator` interface) | **Code/test complete** May 26 2026 |
+| 22 | Aliveness Phase H | Soundtrack signposting H.1, panic harmonica H.2, per-chapter audit H.3, NPC voice expansion H.4 | **Code/test complete** May 26 2026 |
+| 23 | Aliveness Push closed | Phases A–H all shipped | **Closed** May 26 2026 |
 
 ---
 
@@ -63,7 +65,7 @@ All May 2026 rows **resolved** — see Phase 0 closure in `IMPROVEMENT_PLAN.md` 
 
 | Doc | Role | Accuracy |
 |-----|------|----------|
-| **`docs/ALIVENESS_PUSH.md`** | Active push/phase roadmap | **Current** — Phases A–G code/test complete |
+| **`docs/ALIVENESS_PUSH.md`** | Active push/phase roadmap | **Current** — Phases A–H complete, push closed |
 | `docs/IMPROVEMENT_PLAN.md` | Historical epic checklist | Complete — reference only |
 | `docs/STRING_AUDIT_RESULTS.md` | String audit (Epic 9.4) | Current |
 | `docs/CORRIDOR_DESIGN.md` | Corridor level design | Current |

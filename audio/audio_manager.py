@@ -11,6 +11,9 @@ from core.event_bus import (
     EVT_VOICE_CHAR, EVT_JUMP_READY, EVT_DEBT_DING,
     EVT_DELIVERY_STEP, EVT_DELIVERY_HIT, EVT_DELIVERY_DONE,
     EVT_SECTOR_CLEAR, EVT_RUN_START,
+    EVT_BAX_HARMONICA, EVT_DOCK_CONTROL,
+    EVT_CORRIDOR_SHORTCUT, EVT_CORRIDOR_PRESSURE,
+    EVT_MUSIC_SUBTITLE,
 )
 from audio.synth import (
     SAMPLE_RATE,
@@ -23,6 +26,8 @@ from audio.synth import (
     sector_pad, slide_blues_note,
     tape_hum_bed, slingshot_stinger, barge_motif, decanting_printer,
     npc_sig_dispatcher, npc_sig_adjuster, torch_slow_clap,
+    bax_panic_harmonica, dock_control_chirp,
+    corridor_shortcut_thwip, corridor_pressure_beep,
     _to_sound, _2PI,
     drum_kick, drum_snare_gated, drum_hihat, drum_clap,
     synth_bass_note,
@@ -310,6 +315,10 @@ class AudioManager:
         # Barge motif state
         self._barge_motif_snd: pygame.mixer.Sound | None = None
         self._barge_nearby: bool = False
+        # H.1 signposting — emit subtitles on motif lifecycle.
+        self._barge_motif_announced: bool = False   # one-shot arrival sub
+        self._barge_motif_drone_on: bool = False    # drone sub gated by edge
+        self._barge_clear_t: float = 0.0            # time-since-cleared
 
         # Chapter state
         self._chapter: int = 1
@@ -375,6 +384,15 @@ class AudioManager:
         self._corr_sig_cache: dict[int, list[pygame.mixer.Sound]] = {}
         self._corridor_intensity: float = 0.0   # 0=intro 0.5=mid 1.0=boss room
 
+        # Phase H — corridor time-pressure pulse cadence (G.10).
+        # Driven by seconds_left in EVT_CORRIDOR_PRESSURE; we emit a beep
+        # every interval, and the interval shrinks as the timer drops.
+        self._pressure_active:   bool  = False
+        self._pressure_seconds:  float = 0.0
+        self._pressure_total:    float = 0.0
+        self._pressure_kind:     str   = ""
+        self._pressure_beep_cd:  float = 0.0
+
         self._build()
         self._start_loops()
         self._wire()
@@ -417,6 +435,19 @@ class AudioManager:
         self._sfx["npc_dispatcher"] = npc_sig_dispatcher()
         self._sfx["npc_adjuster"]   = npc_sig_adjuster()
         self._sfx["torch_clap"]     = torch_slow_clap()
+        # Phase H.2 — Bax's panic harmonica wail (one prebuilt sound;
+        # randomisation of *which* harp moment fires is upstream).
+        self._sfx["bax_panic_harp"]    = bax_panic_harmonica()
+        # Phase H.1 — G.2 Dock Control radio chirps (cleared vs irregularity).
+        self._sfx["dock_ctrl_cleared"] = dock_control_chirp(cleared=True)
+        self._sfx["dock_ctrl_irreg"]   = dock_control_chirp(cleared=False)
+        # Phase H.1 — G.7 corridor shortcut bought.
+        self._sfx["shortcut_thwip"]    = corridor_shortcut_thwip()
+        # Phase H.1 — G.10 corridor time-pressure pulses.
+        # Two urgency tiers are pre-baked so the warning gets sharper as
+        # the timer runs out; the manager picks tier from seconds_left.
+        self._sfx["pressure_beep_lo"]  = corridor_pressure_beep(urgency=0.25)
+        self._sfx["pressure_beep_hi"]  = corridor_pressure_beep(urgency=0.95)
         self._barge_motif_snd      = barge_motif()
 
         print("[audio] generating blues licks…", flush=True)
@@ -590,6 +621,11 @@ class AudioManager:
         bus.subscribe(EVT_CORRIDOR_ENTER,     self._on_corridor_enter)
         bus.subscribe(EVT_CORRIDOR_BOSS_ROOM, self._on_corridor_boss_room)
         bus.subscribe(EVT_CORRIDOR_EXIT,      self._on_corridor_exit)
+        # Aliveness Phase H — F.4/G.2/G.7/G.10 audio side
+        bus.subscribe(EVT_BAX_HARMONICA,      self._on_bax_harmonica)
+        bus.subscribe(EVT_DOCK_CONTROL,       self._on_dock_control)
+        bus.subscribe(EVT_CORRIDOR_SHORTCUT,  self._on_corridor_shortcut)
+        bus.subscribe(EVT_CORRIDOR_PRESSURE,  self._on_corridor_pressure)
 
     # ------------------------------------------------------------------
     def update(self, speed: float, dt: float = 0.016,
@@ -625,6 +661,7 @@ class AudioManager:
         self._tick_corridor_signature(dt)
         self._tick_menu_idle(dt)
         self._tick_chapter_cargo(dt)
+        self._tick_corridor_pressure(dt)
         # Plan §2.4 — keep the active stem count at or below 5 by ducking the
         # lowest-priority hot stem when a 6th wants in.
         self._enforce_stem_budget()
@@ -1105,7 +1142,12 @@ class AudioManager:
             self._slide_cd = random.uniform(lo, hi)
 
     def _tick_barge_motif(self):
-        """Fade barge motif drone in/out based on proximity."""
+        """Fade barge motif drone in/out based on proximity.
+
+        Phase H — also drives the threat-motif subtitle lifecycle
+        (arrival / drone / resolves). The flags are edge-triggered so
+        we don't spam the subtitle channel every frame.
+        """
         if self._barge_ch is None:
             return
         # Plan §6.2: -24 dBFS drone — under the bandstand, not over it.
@@ -1116,6 +1158,24 @@ class AudioManager:
             self._barge_ch.set_volume(min(target_vol, cur + step))
         elif cur > target_vol:
             self._barge_ch.set_volume(max(target_vol, cur - step))
+
+        # Subtitle lifecycle
+        if self._barge_nearby:
+            if not self._barge_motif_drone_on:
+                self._barge_motif_drone_on = True
+                self._barge_clear_t = 0.0
+                self._emit_subtitle("harmonica drone — close",
+                                    duration_s=3.0, color="red")
+        else:
+            if self._barge_motif_drone_on:
+                # Track clear time so we only emit "resolves" after >3s.
+                self._barge_clear_t += 0.016
+                if self._barge_clear_t > 3.0:
+                    self._barge_motif_drone_on = False
+                    self._barge_motif_announced = False  # rearm arrival
+                    self._barge_clear_t = 0.0
+                    self._emit_subtitle("motif resolves — clear",
+                                        duration_s=2.2, color="amber")
         self._barge_nearby = False   # reset; re-set next frame if still nearby
 
     def _tick_snap_resolve(self, dt: float):
@@ -1168,14 +1228,20 @@ class AudioManager:
             if action == "slide_high" and self._slide_ch and self._decant_slide_high:
                 self._slide_ch.set_volume(self._master * 0.65)
                 self._slide_ch.play(self._decant_slide_high)
+                self._emit_subtitle("slide guitar — a single note",
+                                    duration_s=2.4, color="grey")
             elif action == "printer" and self._sfx.get("printer"):
                 ch = pygame.mixer.find_channel(True)
                 if ch:
                     ch.set_volume(self._master * 0.55)
                     ch.play(self._sfx["printer"])
+                self._emit_subtitle("printer ticks", duration_s=2.0,
+                                    color="grey")
             elif action == "slide_low" and self._slide_ch and self._decant_slide_low:
                 self._slide_ch.set_volume(self._master * 0.65)
                 self._slide_ch.play(self._decant_slide_low)
+                self._emit_subtitle("slide guitar — lower", duration_s=2.4,
+                                    color="grey")
 
     # ------------------------------------------------------------------
     # Main-menu listening room (Section 7.6) — long-form pad after 120s idle
@@ -1232,6 +1298,10 @@ class AudioManager:
             self._radio_ch.stop()
         self._radio_ch.set_volume(self._master * 0.52)
         self._radio_ch.play(snd, loops=-1)
+        # Phase H — signpost the active station so accessibility-mode
+        # players read the propaganda/blues/union/dead-air designation.
+        label = key.replace("_", " ").upper()
+        self._emit_subtitle(f"radio: {label}", duration_s=4.0, color="amber")
 
     # ------------------------------------------------------------------
     # Chapter cargo alarm (Section 4)
@@ -1261,6 +1331,15 @@ class AudioManager:
         self._hum_voice_ch.stop()
         self._hum_voice_ch.set_volume(self._master * 0.62)
         self._hum_voice_ch.play(self._bax_hums[idx])
+        # Phase H — subtitle the hum with its title (Plan §7.4 + §7.5.2).
+        try:
+            from audio.bax_hum import hum_title, hum_count
+            title = hum_title(idx)
+            total = hum_count()
+            self._emit_subtitle(f"Bax hums — '{title}' ({idx + 1}/{total})",
+                                duration_s=6.5, color="amber")
+        except Exception:
+            self._emit_subtitle("Bax hums", duration_s=6.5, color="amber")
 
     def _restore_pad_transposition(self):
         """Return pad to root transposition after slingshot key change."""
@@ -1333,6 +1412,9 @@ class AudioManager:
         self._snap_resolve_t = self._bar_dur * 0.25   # quarter-bar ahead
         self._snap_beats_left = 2
         self._next_lick_mood = "cocky"
+        # Phase H — signpost the bass-walk release (Plan §7.5.2).
+        self._emit_subtitle("bass walks down — release", duration_s=2.8,
+                            color="amber")
 
     def _on_death(self, **_):
         self._play_sfx("death", 0.90)
@@ -1345,6 +1427,9 @@ class AudioManager:
         self._play_sfx("slingshot", 0.80)
         # Play the musical stinger SFX
         self._play_sfx("sling_stinger", 0.65)
+        # Phase H — signpost the 4-bar key-up window (Plan §7.5.2).
+        self._emit_subtitle("pad swells — key up", duration_s=3.6,
+                            color="amber")
         # Modulate pad up a perfect fifth (+7 semitones) for 4 bars
         if self._arp_ch and len(self._sling_pad_tiers) >= 4:
             # index 3 = +7 semitones (perfect fifth)
@@ -1367,6 +1452,12 @@ class AudioManager:
         if self._barge_mood_cd <= 0.0:
             self._next_lick_mood = "sarcastic"
             self._barge_mood_cd  = 15.0
+        # Phase H — first-time-this-encounter arrival subtitle (Plan §6.2).
+        # Re-armed after a clean resolve, so each new encounter signposts.
+        if not self._barge_motif_announced:
+            self._barge_motif_announced = True
+            self._emit_subtitle("harmonica — distant, sour",
+                                duration_s=2.6, color="amber")
 
     def _on_hull_critical(self, hp=0, **_):
         # Fires repeatedly while hull is critical — cooldown keeps it from spamming.
@@ -1457,6 +1548,101 @@ class AudioManager:
             self._play_sfx("npc_dispatcher", 0.55)
         elif npc_cls == "InsuranceAdjuster":
             self._play_sfx("npc_adjuster", 0.50)
+
+    # ── Aliveness Phase H — signposting + F.4/G.2/G.7/G.10 audio side ─
+
+    @staticmethod
+    def _emit_subtitle(text: str, duration_s: float = 3.5,
+                       color: str = "amber") -> None:
+        bus.emit(EVT_MUSIC_SUBTITLE, text=text, duration_s=duration_s,
+                 color=color)
+
+    def _on_bax_harmonica(self, reason: str = "", **_) -> None:
+        """F.4 — hull <10% panic harmonica wail. Plays on the harp channel
+        at boosted volume so it sits *over* the band, then sets the next
+        idle lick to 'panic' for continuity. Subtitle is the Plan §7.5.2
+        wording adjusted for distress.
+        """
+        snd = self._sfx.get("bax_panic_harp")
+        if snd and self._lick_ch is not None:
+            if self._lick_ch.get_busy():
+                self._lick_ch.stop()
+            self._lick_ch.set_volume(min(1.0, self._music_gain() * 1.05))
+            self._lick_ch.play(snd)
+            # Push the idle cadence back so the wail rings out
+            self._lick_cd = max(self._lick_cd, 4.5)
+        self._next_lick_mood = "panic"
+        self._emit_subtitle("harmonica — distress wail",
+                            duration_s=3.4, color="amber")
+
+    def _on_dock_control(self, clearance: bool = True, message: str = "",
+                         **_) -> None:
+        """G.2 — Dock Control radio chirp during approach. Ducks music a
+        touch (treat as an NPC blip) and shows the cleared/irregularity
+        subtitle so accessibility-mode players still read the signal.
+        """
+        key = "dock_ctrl_cleared" if clearance else "dock_ctrl_irreg"
+        self._play_sfx(key, 0.72)
+        # Bring up the npc-duck for a beat so the chirp doesn't fight the
+        # bandstand for the half-second it plays.
+        self._npc_speak_t = max(self._npc_speak_t, 0.55)
+        text = "dock control — cleared" if clearance else "dock control — irregularity"
+        color = "amber" if clearance else "red"
+        self._emit_subtitle(text, duration_s=3.0, color=color)
+
+    def _on_corridor_shortcut(self, npc_id: str = "", cost: int = 0,
+                              chapter: int = 0, **_) -> None:
+        """G.7 — Player took a paid NPC shortcut. Quick whoosh + chime.
+        Subtitle credits the NPC so the player learns who they just paid.
+        """
+        self._play_sfx("shortcut_thwip", 0.82)
+        npc_label = (npc_id or "shortcut").strip().lower()
+        npc_label = npc_label.replace("_", " ")
+        text = f"shortcut — {npc_label}'s panel"
+        self._emit_subtitle(text, duration_s=2.6, color="blue")
+
+    def _on_corridor_pressure(self, kind: str = "", seconds_left: float = 0.0,
+                              **_) -> None:
+        """G.10 — Corridor time-pressure tick. We don't beep on every
+        event (those fire every frame); we cache the kind + remaining
+        time and the per-frame ticker drives the actual pulses.
+        """
+        seconds_left = float(seconds_left)
+        if seconds_left <= 0.0:
+            if self._pressure_active:
+                self._pressure_active = False
+                self._pressure_kind   = ""
+                self._emit_subtitle("pressure — cleared", duration_s=2.2,
+                                    color="amber")
+            return
+        if not self._pressure_active:
+            self._pressure_active = True
+            self._pressure_total  = max(seconds_left, 1.0)
+            self._pressure_beep_cd = 0.0
+            # Friendly label per kind — the corridor knows which mutator
+            # cued the pressure; default copy is safe fallback.
+            kind_label = (kind or "decompression").strip().lower()
+            sub_text = f"pressure — {kind_label}"
+            self._emit_subtitle(sub_text, duration_s=2.6, color="red")
+        self._pressure_seconds = seconds_left
+        self._pressure_kind    = kind or self._pressure_kind
+
+    def _tick_corridor_pressure(self, dt: float) -> None:
+        if not self._pressure_active:
+            return
+        self._pressure_beep_cd -= dt
+        if self._pressure_beep_cd > 0.0:
+            return
+        # Cadence sharpens as seconds_left shrinks. At full timer beeps
+        # every ~1.4s; at the last second beeps every ~0.25s.
+        ratio = 0.0
+        if self._pressure_total > 0.0:
+            ratio = 1.0 - max(0.0, min(1.0,
+                              self._pressure_seconds / self._pressure_total))
+        interval = max(0.25, 1.4 - 1.15 * ratio)
+        key = "pressure_beep_hi" if ratio > 0.55 else "pressure_beep_lo"
+        self._play_sfx(key, 0.62)
+        self._pressure_beep_cd = interval
 
     def _on_term_close(self, outcome: str = "", path: str = "",
                        reaction: str = "", **_):

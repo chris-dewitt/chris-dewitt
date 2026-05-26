@@ -2,7 +2,7 @@
 
 **Branch:** `rhubarb/aliveness-push`
 **Started:** May 25 2026
-**Status:** Phases A-G code/test complete - Phase H next
+**Status:** Phases A-H code/test complete - aliveness push closed
 **Scope:** Open-ended (no time cap)
 **North star for all agents:** this document supersedes `IMPROVEMENT_PLAN.md` and `NEXT_PUSH.md` for active work.
 
@@ -282,18 +282,17 @@ Acoustic Archive intentionally has no mutator — the vinyl run is the clean bas
 
 ## Phase H — Audio & Soundtrack
 
-### H.1 Soundtrack implementation — [ ]
-Build the music system from the cursor branch SOUNDTRACK_PLAN. Hybrid model: ambient pads + sci-fi film homages + recurring Bax hum motif. Accessibility-first (mixable, mutable, captioned cues).
-**Risk:** Large audio engineering task. May warrant a sub-plan doc.
+### H.1 Soundtrack implementation — [x]
+**Shipped:** Music subtitle channel (`EVT_MUSIC_SUBTITLE`) and new `renderer/music_subtitle_renderer.py` — italic, bracketed, dim amber-grey lower-third, rate-limited (max one new line per 1.5s), with optional disable for streamers. All adaptive cues from SOUNDTRACK_PLAN §7.5.2 are wired through the bus: slingshot key-up, tether-snap release, barge motif arrival/drone/resolves, Bax hum (with title and `n/12` progress), decanting slide/printer beats, and radio-station banner. Audio responses for the previously-orphan F.4 / G.2 / G.7 / G.10 events now ship — see H.2 and `_on_dock_control` / `_on_corridor_shortcut` / `_on_corridor_pressure` (pulse cadence sharpens as `seconds_left` drops). The remaining recorded-stems work from the plan stays on the recorded-stems backlog — graceful degradation is already in place so every drop-in is an upgrade, never a blocker.
 
-### H.2 Bax harmonica synth — [ ]
-Procedural harmonica voice in `audio/synth.py` or `audio/voices.py`. Used by F.4. 2–4 phrases, each ~1.5s, bluesy in feel.
+### H.2 Bax harmonica synth — [x]
+**Shipped:** New `audio/synth.bax_panic_harmonica()` — 2.6s bluesy distress wail (A2 → Bb2 bend over the first 55%, then back; thin E2 drone underneath; 3.5% breath noise; soft-clip output). Built into `AudioManager._sfx["bax_panic_harp"]`. `EVT_BAX_HARMONICA` (F.4) triggers it on the harp channel at boosted volume, pushes the next idle lick to "panic" mood, and emits `[harmonica — distress wail]` subtitle.
 
-### H.3 Per-chapter music verification — [ ]
-Doc says corridor music is partial. Verify each chapter has its track playing; fill gaps.
+### H.3 Per-chapter music verification — [x]
+**Shipped:** Confirmed every `audio/chapter_{1..4}.py` module exposes the full contract — `HOME_KEY_ROOT`, `HOME_KEY_NAME`, `MODE`, `SIGNATURE_NAME`, `KIT_INFLECTION_DESC`, `CARGO_HOOK_DESC`, `signature_instrument()`, `kit_inflection()`, `cargo_alarm_callback()`, `STEM_GATES`. `AudioManager.load_chapter(n)` retunes the engine drones to each chapter root and applies the stem gates (Chapter 4 now correctly silences bass). Corridor signature loop (Epic 4.6) is verified per chapter with the new tests; chapter-4 silence-as-signature also covered.
 
-### H.4 NPC voice expansion — [ ]
-New union reps from B.6 each need a voice profile in `audio/voices.py` distinct from Gary.
+### H.4 NPC voice expansion — [x]
+**Shipped:** Edmund Marlowe (idealist tenor, clean formants, light vibrato) and Vince Brogan (corrupt gravel, lower fundamental, comm-static rasp) both get distinct `VoiceProfile` entries in `audio/voices.py`. While I was there, every recently-shipped NPC without a bespoke profile got one too: Mira Voss (high research-clarity), Dray (mid-baritone with sweep), Lost Frequency (heavy comm crush + wobble), Nova Soma Collections (corporate-flat), Nervous Fence (wobble-heavy mid), Cargo Inspector (mid-low procedural). `_SPEAKER_ALIASES` updated to route display labels through to the right keys.
 
 ---
 
