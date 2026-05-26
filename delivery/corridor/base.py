@@ -20,12 +20,14 @@ from delivery.corridor.elements import (
     NPCEncounter, Collectible, Secret, Checkpoint, StealthZone,
     BossRoomTrigger, SporeZone, QuantumDoor,
     SteamVent, Tripwire, SecurityBeam,
+    WallNote, Shortcut,
 )
 from core.event_bus import (bus, EVT_BAX_SPEAK, EVT_DELIVERY_DONE,
                             EVT_CORRIDOR_RUN, EVT_CORRIDOR_JUMP,
                             EVT_CORRIDOR_SECRET, EVT_CORRIDOR_DEATH,
                             EVT_LORE_FOUND, EVT_CORRIDOR_ENTER,
-                            EVT_CORRIDOR_BOSS_ROOM, EVT_CORRIDOR_EXIT)
+                            EVT_CORRIDOR_BOSS_ROOM, EVT_CORRIDOR_EXIT,
+                            EVT_CORRIDOR_PRESSURE, EVT_CORRIDOR_SHORTCUT)
 
 GRAVITY   = 980.0
 JUMP_VY   = -440.0
@@ -246,10 +248,19 @@ class Corridor:
     """
 
     def __init__(self, chapter: int, rooms: list[Room],
-                 cargo_silhouette: str = "box"):
+                 cargo_silhouette: str = "box",
+                 mutator=None):
         self.chapter         = chapter
         self.rooms           = rooms
         self.cargo_silhouette = cargo_silhouette  # "box"|"archive"|"shroom"|"forms"|"vip"
+        # Aliveness G.9 — cargo-driven mutator (CorridorMutator | None)
+        self.mutator         = mutator
+        if mutator is not None and hasattr(mutator, "attach"):
+            mutator.attach(self)
+        # Aliveness G.10 — optional time-pressure overlay (assigned by factory)
+        self.pressure_kind: str = ""
+        self.pressure_total: float = 0.0
+        self.pressure_t:     float = 0.0
 
         # Player state
         self._px        = 120.0
@@ -340,6 +351,9 @@ class Corridor:
                 bus.emit(EVT_CORRIDOR_JUMP)
         elif event.key in (pygame.K_s, pygame.K_DOWN):
             pass  # descend on ladder handled by held-key
+        elif event.key == pygame.K_e:
+            # Aliveness G.7 — interact with a paid Shortcut, if one's adjacent.
+            self._try_use_shortcut()
 
     def update(self, dt: float) -> None:
         if self._wipe_t > 0:
@@ -372,6 +386,25 @@ class Corridor:
         if self._run_speak_t <= 0:
             self._run_speak_t = 12.0
             bus.emit(EVT_CORRIDOR_RUN)
+
+        # Aliveness G.9 — cargo mutator update (visuals + per-mutator timers)
+        if self.mutator is not None:
+            try:
+                self.mutator.update(self, dt)
+            except Exception:   # never let a mutator break the corridor
+                pass
+
+        # Aliveness G.10 — time-pressure timer ticks down regardless of input.
+        if self.pressure_kind and self.pressure_total > 0:
+            self.pressure_t = max(0.0, self.pressure_t - dt)
+            bus.emit(EVT_CORRIDOR_PRESSURE,
+                     kind=self.pressure_kind, seconds_left=self.pressure_t)
+            if self.pressure_t <= 0:
+                # Time-pressure expiry: register a hit (representing the gas
+                # reaching the courier / dock closing) without instakill.
+                self._take_hit()
+                # Restart the timer so the threat keeps biting until exit.
+                self.pressure_t = max(8.0, self.pressure_total * 0.4)
 
         keys = pygame.key.get_pressed()
         room = self.rooms[self._room_idx]
@@ -494,6 +527,7 @@ class Corridor:
         self._check_checkpoints(room)
         self._check_boss_triggers(room)
         self._check_stealth(room, dt)
+        self._check_wall_notes(room)
 
         # Spore zones (Chapter 2)
         for el in self._visible_elements(room):
@@ -562,6 +596,14 @@ class Corridor:
             sx = el.x - self._cam_x
             if -200 < sx < CORRIDOR_W + 200:
                 el.draw(surf, self._cam_x, t, pal)
+
+        # Aliveness G.9 — cargo mutator overlay (drawn on top of elements,
+        # underneath the player/HUD/result/wipe layers).
+        if self.mutator is not None:
+            try:
+                self.mutator.draw_overlay(surf, self._cam_x, t, pal)
+            except Exception:
+                pass
 
         # Branch prompt
         if (room.branch_x is not None
@@ -743,6 +785,40 @@ class Corridor:
                     if not self._boss_room_emitted:
                         self._boss_room_emitted = True
                         bus.emit(EVT_CORRIDOR_BOSS_ROOM, chapter=self.chapter)
+
+    def _check_wall_notes(self, room: Room):
+        """Aliveness G.6 — read lore beacons as the courier passes them."""
+        for el in self._visible_elements(room):
+            if isinstance(el, WallNote):
+                read, text = el.try_read(self._px)
+                if read and text:
+                    # Bax voices the note. Persists into Bax's Records.
+                    bus.emit(EVT_BAX_SPEAK, line=text[:120])
+                    bus.emit(EVT_LORE_FOUND, text=text, chapter=self.chapter)
+
+    def _try_use_shortcut(self) -> bool:
+        """Aliveness G.7 — burn credits to skip a hard section.
+        Returns True if a shortcut was used."""
+        if self._done:
+            return False
+        room = self.rooms[self._room_idx]
+        for el in self._visible_elements(room):
+            if isinstance(el, Shortcut) and el.near(self._px):
+                if self._credits < el.cost:
+                    bus.emit(EVT_BAX_SPEAK, line=(
+                        f"Can't afford {el.npc_id.title()}'s shortcut — "
+                        f"need {el.cost}cr in the corridor stash. Keep movin'."))
+                    return False
+                self._credits  -= el.cost
+                self._px        = max(self._px, el.skip_to_x)
+                self._cam_x     = self._px - _PLAYER_X_FIXED
+                el.used         = True
+                bus.emit(EVT_CORRIDOR_SHORTCUT,
+                         npc_id=el.npc_id, cost=el.cost, chapter=self.chapter)
+                bus.emit(EVT_BAX_SPEAK,
+                         line=f"{el.flavour} {el.cost}cr off the haul. Worth it.")
+                return True
+        return False
 
     def _check_stealth(self, room: Room, dt: float):
         if self._stun_t > 0:
@@ -1076,6 +1152,34 @@ class Corridor:
         surf.blit(f.render(f"HITS  {self._hits}", True, h_col), (140, 4))
         cr_s  = fsm.render(f"+{self._credits} cr", True, (200, 160, 0))
         surf.blit(cr_s, (CORRIDOR_W - cr_s.get_width() - 6, 4))
+
+        # Aliveness G.10 — time-pressure timer (gas / dock-closing) banner
+        if self.pressure_kind and self.pressure_total > 0:
+            kind = self.pressure_kind.upper()
+            secs = max(0.0, self.pressure_t)
+            urgency = 1.0 - (secs / max(1e-3, self.pressure_total))
+            pulse = 0.5 + 0.5 * math.sin(t * (4.0 + 6.0 * urgency))
+            r = int(220 * (0.55 + 0.45 * urgency))
+            g = int(60 + 100 * (1.0 - urgency))
+            b = int(40)
+            col = (r, int(g * pulse + 40), b)
+            label = f"{kind}: {secs:>4.1f}s"
+            ps = f.render(label, True, col)
+            surf.blit(ps, (CORRIDOR_W // 2 - ps.get_width() // 2, 4))
+
+        # Aliveness G.7 — shortcut interaction prompt when adjacent
+        room_now = self.rooms[self._room_idx]
+        for el in self._visible_elements(room_now):
+            if isinstance(el, Shortcut) and el.near(self._px):
+                ok = self._credits >= el.cost
+                colour = (0, 220, 100) if ok else (220, 100, 80)
+                line = (f"[E] use {el.npc_id.title()}'s shortcut ({el.cost}cr)"
+                        if ok else
+                        f"need {el.cost - self._credits}cr more for {el.npc_id.title()}'s shortcut")
+                hs = fsm.render(line, True, colour)
+                surf.blit(hs, (CORRIDOR_W // 2 - hs.get_width() // 2,
+                               FLOOR_Y - 28))
+                break
 
         # Inversion warning
         if self._invert_t > 0:

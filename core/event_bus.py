@@ -140,3 +140,16 @@ EVT_LORE_FOUND      = "lore_found"      # payload: text, chapter (corridor secre
 EVT_CORRIDOR_ENTER     = "corridor_enter"      # payload: chapter
 EVT_CORRIDOR_BOSS_ROOM = "corridor_boss_room"  # payload: chapter (boss-room trigger)
 EVT_CORRIDOR_EXIT      = "corridor_exit"       # payload: chapter
+
+# ── Aliveness Phase F — Bax depth ────────────────────────────────────
+# F.4 — auto-harmonica trigger (hull crossed below 10% the first time
+# this run). Audio side can play a procedural harmonica wail.
+EVT_BAX_HARMONICA      = "bax_harmonica"       # payload: reason (str)
+
+# ── Aliveness Phase G — Landing & corridor ───────────────────────────
+# G.2 — Dock Control radio clearance lines played during approach.
+EVT_DOCK_CONTROL       = "dock_control"        # payload: clearance (bool), message (str)
+# G.7 — Player paid for an NPC-cracked corridor shortcut.
+EVT_CORRIDOR_SHORTCUT  = "corridor_shortcut"   # payload: npc_id, cost, chapter
+# G.10 — Corridor time-pressure overlay active (gas leak / dock closing).
+EVT_CORRIDOR_PRESSURE  = "corridor_pressure"   # payload: kind (str), seconds_left (float)

@@ -14,6 +14,7 @@ from delivery.corridor.elements import (
     BossRoomTrigger,
     SteamVent, Tripwire, SecurityBeam,
     BossRoomActor, boss_actor_compliance_tribunal,
+    WallNote, Shortcut,
     CORRIDOR_W, CORRIDOR_H, FLOOR_Y, CEIL_Y, PLAYER_H,
 )
 from delivery.corridor.base import Room, Corridor
@@ -657,6 +658,15 @@ def build() -> Corridor:
         SecurityBeam(540, CEIL_Y + 12, length=240, phase=0.0),
         Tripwire(820, FLOOR_Y - 16, w=40,
                  bax_line="Nova Soma compliance scanner pinged. You're on a list now."),
+        # Aliveness G.6 — lore beacon in the dead zone past the scanner.
+        WallNote(720, CEIL_Y + 80,
+                 text=("PETITION NS-44C: 'application to be considered a person'. "
+                       "Stamped: DENIED — INSUFFICIENT FILING FEE. "
+                       "Bax: ...Someone HAND-FILED this. From inside.")),
+        # Aliveness G.7 — Holt's shortcut: stamped 'CLEARED'.
+        Shortcut(770, skip_to_x=890, cost=200,
+                 npc_id="holt",
+                 flavour="Holt's panel — pre-stamped 'CLEARED.' Compliance, after a fashion."),
         Checkpoint(900),
     ]
     room1 = Room(

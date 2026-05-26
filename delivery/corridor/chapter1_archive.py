@@ -13,6 +13,7 @@ from delivery.corridor.elements import (
     NPCEncounter, Collectible, Secret, Checkpoint, BossRoomTrigger,
     SteamVent, Tripwire, SecurityBeam,
     BossRoomActor, boss_actor_gary_den,
+    WallNote, Shortcut,
     CORRIDOR_W, CORRIDOR_H, FLOOR_Y, CEIL_Y, PLAYER_H,
 )
 from delivery.corridor.base import Room, Corridor, STAR_3_TIME, STAR_2_TIME
@@ -490,6 +491,17 @@ def build(meta=None) -> Corridor:
         # Epic 14.1 — Tripwire just before the checkpoint (Bax alarm line)
         Tripwire(870, FLOOR_Y - 18, w=44,
                  bax_line="Tripwire, mate! Local 404's pinged. Move."),
+        # Aliveness G.6 — lore beacon: a wall note in the dead zone past the
+        # hazard cluster. Reads as Nova Soma rent receipt.
+        WallNote(740, CEIL_Y + 80,
+                 text=("RENT INVOICE 14-A — TUNNEL LEASEHOLD UNDER NOVA SOMA. "
+                       "Payable monthly. Default: tenant becomes property. "
+                       "Bax: ...They didn't even hide it.")),
+        # Aliveness G.7 — Kress's shortcut: he cracked a service panel.
+        # Costs the same as a fuel canister; skips the rest of the hazard run.
+        Shortcut(810, skip_to_x=960, cost=200,
+                 npc_id="kress",
+                 flavour="Kress's panel — smells like engine oil and bribery."),
         # Checkpoint
         Checkpoint(920),
     ]

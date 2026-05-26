@@ -482,6 +482,99 @@ class Checkpoint(Element):
         surf.blit(s, (sx + 4, CEIL_Y + 12))
 
 
+# ---------------------------------------------------------------------------
+# Aliveness G.6 — Lore room beacons
+# ---------------------------------------------------------------------------
+
+class WallNote(Element):
+    """Aliveness G.6 — passive lore beacon. Player walks past, the note
+    triggers a Bax read-aloud and persists into Bax's Records. No damage,
+    no blocking; one-shot."""
+
+    def __init__(self, x: float, y: float, text: str, headline: str = "",
+                 path_tag: str | None = None):
+        super().__init__(x, path_tag)
+        self.y        = float(y)
+        self.text     = text
+        self.headline = headline or "WALL NOTE"
+        self._read    = False
+
+    def try_read(self, px: float) -> tuple[bool, str]:
+        if self._read:
+            return False, ""
+        if abs(px - self.x) < 36:
+            self._read = True
+            return True, self.text
+        return False, ""
+
+    def draw(self, surf, camera_x, t, palette):
+        sx = int(self.x - camera_x)
+        sy = int(self.y)
+        col = (160, 200, 220) if not self._read else (90, 130, 150)
+        # Pinned paper plus tape
+        pygame.draw.rect(surf, col, (sx - 9, sy - 11, 18, 22))
+        pygame.draw.rect(surf, (40, 60, 80), (sx - 9, sy - 11, 18, 22), 1)
+        pygame.draw.line(surf, (220, 220, 80), (sx - 11, sy - 13), (sx + 11, sy - 11), 2)
+        # Stripe of "text" lines on the paper
+        for i in range(3):
+            pygame.draw.line(surf, (40, 60, 80),
+                             (sx - 6, sy - 5 + i * 5), (sx + 6, sy - 5 + i * 5), 1)
+        if not self._read:
+            # Faint pulse marker so the player notices it.
+            pul = 0.5 + 0.5 * math.sin(t * 3.0)
+            r = int(2 + 3 * pul)
+            pygame.draw.circle(surf, (255, 240, 120, 200), (sx, sy - 18), r, 1)
+
+
+# ---------------------------------------------------------------------------
+# Aliveness G.7 — NPC corridor shortcut
+# ---------------------------------------------------------------------------
+
+class Shortcut(Element):
+    """Aliveness G.7 — paid skip cracked by a known NPC. Stand next to it
+    and press E. Debits `cost` credits from the corridor reward and warps
+    the player to `skip_to_x`."""
+
+    INTERACT_RADIUS = 36
+
+    def __init__(self, x: float, skip_to_x: float, cost: int,
+                 npc_id: str = "kress", flavour: str = "",
+                 path_tag: str | None = None):
+        super().__init__(x, path_tag)
+        self.skip_to_x = float(skip_to_x)
+        self.cost      = int(cost)
+        self.npc_id    = npc_id
+        self.flavour   = flavour or f"{npc_id.title()} cracked this panel."
+        self.used      = False
+
+    def near(self, px: float) -> bool:
+        return abs(px - self.x) < self.INTERACT_RADIUS and not self.used
+
+    def draw(self, surf, camera_x, t, palette):
+        sx = int(self.x - camera_x)
+        # Pried-open wall panel
+        if self.used:
+            col = (40, 60, 50)
+            inner = (20, 30, 25)
+        else:
+            pul = 0.6 + 0.4 * math.sin(t * 2.5)
+            col = (int(60 * pul + 60), int(180 * pul + 60), int(120 * pul + 60))
+            inner = (10, 30, 20)
+        pygame.draw.rect(surf, inner, (sx - 22, CEIL_Y + 60, 44, 60))
+        pygame.draw.rect(surf, col,   (sx - 22, CEIL_Y + 60, 44, 60), 2)
+        # Door knob / hinge marks
+        pygame.draw.line(surf, col, (sx + 18, CEIL_Y + 64), (sx + 18, CEIL_Y + 116), 2)
+        if self.used:
+            return
+        # NPC-specific scrawl + cost
+        fn = get_font(8, bold=True)
+        tag = fn.render(self.npc_id.upper(), True, (220, 220, 120))
+        surf.blit(tag, (sx - tag.get_width() // 2, CEIL_Y + 44))
+        fc = get_font(9, bold=True)
+        cost = fc.render(f"{self.cost}cr  [E] SKIP", True, (255, 240, 120))
+        surf.blit(cost, (sx - cost.get_width() // 2, CEIL_Y + 124))
+
+
 class StealthZone(Element):
     """Detection zone with sweeping light cone(s). Detection = damage + retreat."""
 

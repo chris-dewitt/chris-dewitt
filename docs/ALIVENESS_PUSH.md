@@ -2,7 +2,7 @@
 
 **Branch:** `rhubarb/aliveness-push`
 **Started:** May 25 2026
-**Status:** Phase E code/test complete - Phase F next
+**Status:** Phases A-G code/test complete - Phase H next
 **Scope:** Open-ended (no time cap)
 **North star for all agents:** this document supersedes `IMPROVEMENT_PLAN.md` and `NEXT_PUSH.md` for active work.
 
@@ -217,68 +217,66 @@ Subsequent irreversible choices (Mira Voss left for dead, Dray sold out, etc.) g
 
 ## Phase F — Bax Depth
 
-### F.1 Silence breaker — [ ]
-No notable event for 20+ seconds → Bax hums a fragment, makes an unprompted observation, or asks a rhetorical question. Stops quiet from feeling like dead air.
+### F.1 Silence breaker — [x]
+**Shipped:** `Bax.update()` tracks a `_silence_t` counter; after 20s with no priority event or contextual line, it draws from `_SILENCE_BREAKER` (twelve quiet observations, asides, and a "*low harmonica fragment, two notes, then nothin'*" stage direction). Resets on any successful `speak()`.
 
-### F.2 Cargo opinions — [ ]
-Bax has a take on every cargo type, said once per run on first mention. Biohazard: *"If that canister pops, I'm disconnecting."* Shrooms: delighted. Pharmaceutical: suspicious. One line per cargo, max cost to ship.
+### F.2 Cargo opinions — [x]
+**Shipped:** One-shot per cargo per run via `_CARGO_OPINIONS` keyed by class name. Fires inside `_on_sector_start` on the first sector of the run before the generic cargo-start line. Acoustic Archive, Shrooms, Sentient Paperwork, and Schrödinger VIP each have a take.
 
-### F.3 Near-miss scaling commentary — [ ]
-Bax reaction scales with how close the miss was. 40px: mild. 10px: alarmed. <5px: silence, then *"…don't do that again."* Proportional reactions make moments feel witnessed.
+### F.3 Near-miss scaling commentary — [x]
+**Shipped:** `_on_close_call(distance=…)` now tiers reaction by miss distance — `_NEAR_MISS_FAR` (>15px), `_NEAR_MISS_CLOSE` (5–15px), `_NEAR_MISS_DEADLY` (<5px). Deadly tier is near-silent ("…don't do that again."). Per-tier cooldowns prevent spamming.
 
-### F.4 Bax's harmonica — [ ]
-At <10% hull, Bax plays a few notes on a procedural harmonica. Becomes the signature "you're about to die" sound. Delivers on the literal README pitch.
+### F.4 Bax's harmonica — [x]
+**Shipped:** First time hull crosses below 10% per run, `_maybe_auto_harmonica` emits `EVT_BAX_HARMONICA` (for the audio side to wire up a procedural voice in Phase H.2) and Bax speaks a stage-direction line ("*Bax pulls a harmonica out of nowhere and plays four mournful notes.*"). One-shot per run.
 
-### F.5 Bax learns the player — [ ]
-Tracks consistent behavior across runs (always bribe, always brute, always exploit). Develops opinions: *"You always go for the bribe. Wonder if you'll ever try somethin' different."* Stored in `data/saves/bax_observations.json`.
+### F.5 Bax learns the player — [x]
+**Shipped:** `MetaProgression.player_style` counters bump on every terminal close based on the path keyword (`BRIBE`/`EXPLOIT`/`SYMPATHY`/`HOSTILE`/`PAID`). On run start, if a style has a clear lead, Bax queues a deferred line (~6s post-clone-count) from `_PLAYER_STYLE_LINES`. Persists across runs in the slot save.
 
-### F.6 Run-count NPC recognition — [ ]
-After 3+ runs Gary recognizes the player. *"Oh. You again."* After 10: *"Look, you're just part of my quarterly projections now."* Quiet escalation per NPC.
+### F.6 Run-count NPC recognition — [x]
+**Shipped:** `MetaProgression.npc_encounters` increments on every `EVT_TERMINAL_OPEN`. `_NPC_RECOGNITION` for `gary`/`kress`/`sandra` has tier-3 and tier-10 lines keyed by `meta.clone_count`. Fires once per (npc, tier) so the recognition feels like quiet escalation, not nagging.
 
-### F.7 Sector theme entry commentary — [ ]
-On first entry to each procedural theme, Bax has one observation. Frozen Trail: *"Instruments go funny out 'ere. It's the ice crystals. Or ghosts."* Junk Belt: *"I've got sentimental attachment to this trash. Don't ask."*
+### F.7 Sector theme entry commentary — [x]
+**Shipped:** `_THEME_OBSERVATIONS` covers all eight procedural themes (compliance, wreckage_belt, industrial_graveyard, junk_belt, mine_strip, frozen_trail, flare_corridor, toll_authority). `_on_sector_start(theme=…)` reads the kwarg and fires once per save via `MetaProgression.mark_theme_seen`.
 
 ---
 
 ## Phase G — Landing & Corridor
 
-### G.1 Gary at the dock — [ ]
-Landing Beat 2 receiving officer = Gary (per Phase A.4). Sheepish, sighing, clipboard. *"Right. You made it. Again."* Ties the loop closed.
+### G.1 Gary at the dock — [x]
+**Shipped:** Beat 3 wind-down line bank now opens with two Gary-explicit references for chapter 1 — Bax flags Gary on the receiving window *before* the player taps through. Stacks with Epic 5.4's `_DOCK_CONTACT_BY_CHAPTER` (Gary is already the named receiving officer on the overlay).
 
-### G.2 Dock Control radio clearance — [ ]
-Audio during approach: distorted Dock Control voice. Either clears you or flags an "account irregularity" that tightens the landing window. The Union watches even at the dock.
+### G.2 Dock Control radio clearance — [x]
+**Shipped:** During approach (~1.6s in), `_DOCK_CONTROL_CLEARED` or `_DOCK_CONTROL_IRREGULARITY` fires through `EVT_DOCK_CONTROL`. Irregularity narrows the speed-dock green band by ~30% via instance-shadowed `_DOCK_ZONE_LO`/`_DOCK_ZONE_HI`. Caption renders with scanline jitter and a colour shift (blue cleared / red flagged).
 
-### G.3 Cargo offload glimpse — [ ]
-2-second animation after touchdown: dock workers moving cargo. Cargo type visibly legible (hazmat for biohazard, careful handling for fragile). Delivery becomes tangible.
+### G.3 Cargo offload glimpse — [x]
+**Shipped:** Beat 3 cutscene (t > 2.5s, ~2.3s window) renders two hi-vis dock workers walking the cargo across the bay. `_draw_cargo_silhouette` switches the silhouette by cargo class (vinyl crate / bio-canister / paper bundle / sealed VIP box). Reads in two seconds and grounds the delivery.
 
-### G.4 Landing damage echo — [ ]
-Dock with critical hull → sequence shows it: sparks, smoke, leaking atmosphere, dock crew physically backing away. Cinematic moment of "you barely made it."
+### G.4 Landing damage echo — [x]
+**Shipped:** When `_land_hull_pct < 0.30`, `_draw_landing_damage_echo` overlays smoke plumes from the contact points, RNG-arc sparks, a flashing "STAND CLEAR — HULL UNSTABLE" warning, and dock crew silhouettes physically backing away from the pad over a 2.5s retreat.
 
-### G.5 Per-chapter dock wind-down Bax — [ ]
-Bax shifts tone in landing. Reflective. *"Sector four. Three left. You're gettin' good at this. ...Or unlucky."* Pacing change between flight and corridor.
+### G.5 Per-chapter dock wind-down Bax — [x]
+**Shipped:** `_DOCK_WIND_DOWN_BY_CHAPTER` keyed on chapter 1–4 with reflective two-line pools. Replaces the generic `_BAX_LAND_SMOOTH`/`_BAX_LAND_ROUGH` slot inside `_update_beat3` (falls back to legacy if no entry).
 
-### G.6 Corridor lore rooms — [ ]
-One dead-zone room per chapter. No enemies. Wall notes, slumped body at a terminal, Nova Soma memo. Optional context for players who slow down.
+### G.6 Corridor lore rooms — [x]
+**Shipped:** New `WallNote` element — passive lore beacon that triggers a Bax read-aloud and persists into Bax's Records via `EVT_LORE_FOUND`. One per chapter, placed in the dead zone of an existing room (rent invoice / Voss lab note / personhood petition / 1408 concierge note).
 
-### G.7 NPC corridor shortcuts — [ ]
-One room per chapter has a side route cracked by a known NPC for a fee. 200cr skips a hard section. Kress's smells like engine oil. Marrow's leaves a flyer.
+### G.7 NPC corridor shortcuts — [x]
+**Shipped:** New `Shortcut` element — interactable wall panel cracked by a named NPC. `[E]` near it debits credits from the corridor stash and warps the player forward via `_try_use_shortcut`. Fires `EVT_CORRIDOR_SHORTCUT`. One per chapter: Kress (Ch.1, engine oil), Marrow (Ch.2, pinned flyer), Holt (Ch.3, pre-stamped 'CLEARED'), Concierge (Ch.4, staff door).
 
-### G.8 Bax's corridor unease — [ ]
-Bax is a ship system; the corridor is wrong for him. Coaching lines carry unease: *"Right, the good news is I can still reach you. Bad news is I don't like how."* Different register from flight.
+### G.8 Bax's corridor unease — [x]
+**Shipped:** New `_CORRIDOR_UNEASE` pool — seven lines about the ship system being routed through station circuitry. `_on_corridor_run` picks the unease pool ~40% of the time instead of the standard coaching pool.
 
-### G.9 Cargo-affects-corridor mutators — [ ]
-Design all three up front, ship as one cohesive batch (not piecemeal proof-of-concept).
+### G.9 Cargo-affects-corridor mutators — [x]
+**Shipped:** New `delivery/corridor/mutators.py` with shared `CorridorMutator` base + three concrete mutators, factory `make_mutator(cargo)`, and Corridor-side hooks for `mutator.update(self, dt)` and `mutator.draw_overlay(surf, …)`.
 
-- **Shrooms cargo:** walls visibly breathe/warp. Per-room shader pulse on the corridor backdrop. Tied to Ch.2 Mycorrhizal Payload theming but applies in any corridor when shrooms are the cargo.
-- **Biohazard cargo:** periodic decon flashes (every 12–18s) wash the screen white for ~0.4s. Sirens. Brief visibility loss. Bax: *"Brace — automated decon."*
-- **Paperwork cargo:** misleading signs (room exit arrows that point wrong) + dead-end doors that don't open. Forces real attention to layout, not signage. Most readable in Ch.3 Paperwork corridor but applies anywhere.
+- **Shrooms cargo (`EpistemologicalShrooms`):** `ShroomsMutator` — breathing magenta ceiling/floor lips, per-tile pulse line, soft full-screen haze. Ties the Ch.2 Mycorrhizal theming to any corridor where shrooms are the cargo.
+- **Biohazard cargo (`SchrodingerVIP`, re-themed as quantum-decon):** `BiohazardMutator` — periodic decon flashes every 12–18s (~0.4s blow-out), amber pre-flash strobe, "DECON IN PROGRESS" stencil, Bax voices "Brace — automated decon."
+- **Paperwork cargo (`SentientPaperwork`):** `PaperworkMutator` — misleading exit/drop-off arrows pinned to the ceiling, flickering and switching colour. Pure chrome (room geometry stays honest).
 
-Each mutator is a corridor overlay that activates based on `cargo.tag`. Build a shared `CorridorMutator` interface in `delivery/corridor/mutators.py` so subsequent cargo types can slot in.
+Acoustic Archive intentionally has no mutator — the vinyl run is the clean baseline so the other three read clearly against it.
 
-**Risk:** Three cargo overlays + the shared interface is a meaningful lift. Plan for an item-batch commit per cargo + an interface commit up front.
-
-### G.10 Corridor time-pressure variant — [ ]
-Mutator or specific runs: visible threat (gas seeping in, station failing, dock closing). Trades explorer pacing for adrenaline. Forces secret-skip decisions.
+### G.10 Corridor time-pressure variant — [x]
+**Shipped:** Optional `time_pressure` flag on `make_corridor` (hardcore engages it automatically). Sets `corridor.pressure_kind`/`pressure_total`/`pressure_t`; HUD renders a top-bar timer that pulses faster as the clock drops. Expiry registers a hit and restarts at 40% budget so the threat keeps biting. Emits `EVT_CORRIDOR_PRESSURE` every frame. Per-chapter labels: ATMOSPHERE LEAK / MYCELIAL BLOOM / DOCK CLOSING / QUANTUM COLLAPSE.
 
 ---
 

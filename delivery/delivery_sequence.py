@@ -51,6 +51,47 @@ _BAX_LAND_SMOOTH = [
     "Textbook. If the textbook was written by someone good.",
 ]
 
+# ── Aliveness G.5 — per-chapter dock wind-down (replaces generic smooth/rough)
+# Reflective, mid-Beat-3 lines that drop the pacing from flight to corridor.
+_DOCK_WIND_DOWN_BY_CHAPTER: dict[int, list[str]] = {
+    1: [
+        # Aliveness G.1 — Gary is the receiving officer (per A.4). His
+        # sigh frames the whole arrival.
+        "...Right. That's Gary on the receiving window. Sheepish. Clipboard. "
+        "He'll say 'right' and write somethin' down. Brace yourself for paperwork.",
+        "Gary's at the dock. Of course. He's pretending he hasn't been waiting. "
+        "He has been waiting. Be brief, courier.",
+        "Sector four. Three left. You're gettin' good at this. ...Or unlucky.",
+    ],
+    2: [
+        "Raya-7. Smells like a chemistry lecture. Smells like home. Bring her in steady.",
+        "Mycelium chapter, winding down. Lungs probably fine. Don't think about the spores.",
+    ],
+    3: [
+        "Compliance Hub. The forms know we're here. They're excited. "
+        "...Try not to think about that too long.",
+        "Nova Soma's front door. Don't smile. Don't NOT smile. Be a courier-shaped neutral.",
+    ],
+    4: [
+        "Meridian Hotel. They scan the cargo before you do. We know nothing. "
+        "That's the agreement.",
+        "Orbital. Last drop. Whatever the box was, it's their problem in eight minutes.",
+    ],
+}
+
+# ── Aliveness G.2 — Dock Control radio clearance lines.
+# 50/50 between cleared and "account irregularity" (tightens the dock window).
+_DOCK_CONTROL_CLEARED = [
+    "Dock Control: vector approved. Clamp seven open. Proceed when ready.",
+    "Dock Control: ledger clean for the next two minutes. Bring her in.",
+    "Dock Control: priority three. Couriers ahead of you. Hold the line.",
+]
+_DOCK_CONTROL_IRREGULARITY = [
+    "Dock Control: account irregularity flagged. Window tightened. Move briskly.",
+    "Dock Control: Nova Soma audit hold. Bay open ON SUFFERANCE. Be quick.",
+    "Dock Control: payment status DISPUTED. We'll talk after touchdown. Probably.",
+]
+
 
 # ── Phase constants ─────────────────────────────────────────────────────────
 _APPROACH_DURATION = 5.0    # seconds to fly into the bay (Beat 1)
@@ -360,8 +401,27 @@ class DeliverySequence:
         self.meta    = meta
         self.chapter = chapter
         self._ship_ref = ship   # Aliveness C.7 — cargo integrity payout
+        # Aliveness G.9 — cache the cargo carried into the corridor so
+        # make_corridor can attach the right CorridorMutator. Falls back
+        # to None when no ship is attached (preserves test-mode behaviour).
+        self._cargo_for_run = getattr(ship, "cargo", None) if ship else None
         self._phase  = self.PHASE_APPROACH
         self._t      = 0.0
+        # Aliveness G.2 — dock control radio state
+        self._dock_control_t        = 0.0      # countdown to next radio chirp
+        self._dock_control_msg      = ""
+        self._dock_control_alpha    = 0.0      # 0..1 caption fade
+        self._dock_control_fired    = False
+        self._dock_irregularity     = False    # set true if Dock Control flags us
+        # Aliveness G.3 — cargo offload glimpse (after touchdown, 2s)
+        self._offload_anim_t        = 0.0
+        # Aliveness G.4 — landing damage echo (sparks/smoke) for critical hull
+        self._land_hull_pct         = 1.0
+        if ship is not None and hasattr(ship, "hull_pct"):
+            try:
+                self._land_hull_pct = float(getattr(ship, "hull_pct") or 1.0)
+            except (TypeError, ValueError):
+                self._land_hull_pct = 1.0
 
         # Approach state (Beat 1)
         self._ship_screen_x = float(S.SCREEN_W // 4)
@@ -462,6 +522,30 @@ class DeliverySequence:
 
     # ── Phase: Approach (Beat 1 — nose alignment) ────────────────────────
     def _update_approach(self, dt: float):
+        # Aliveness G.2 — Dock Control chirps once during the approach,
+        # about 1.6s in. 50/50 between cleared and "account irregularity".
+        if not self._dock_control_fired and self._t >= 1.6:
+            self._dock_control_fired = True
+            if random.random() < 0.5:
+                self._dock_irregularity = True
+                self._dock_control_msg  = random.choice(_DOCK_CONTROL_IRREGULARITY)
+                # Irregularity tightens the green band by ~30% so the landing
+                # is harder. Shadows the class-level constants for this run.
+                mid   = (self._DOCK_ZONE_LO + self._DOCK_ZONE_HI) * 0.5
+                half  = (self._DOCK_ZONE_HI - self._DOCK_ZONE_LO) * 0.35
+                self._DOCK_ZONE_LO = mid - half
+                self._DOCK_ZONE_HI = mid + half
+            else:
+                self._dock_irregularity = False
+                self._dock_control_msg  = random.choice(_DOCK_CONTROL_CLEARED)
+            self._dock_control_alpha = 1.0
+            from core.event_bus import EVT_DOCK_CONTROL
+            bus.emit(EVT_DOCK_CONTROL,
+                     clearance=not self._dock_irregularity,
+                     message=self._dock_control_msg)
+        if self._dock_control_alpha > 0:
+            self._dock_control_alpha = max(0.0, self._dock_control_alpha - dt * 0.18)
+
         keys = pygame.key.get_pressed()
         # A/D rotate nose angle; W/S translate vertically for positioning
         if keys[pygame.K_a] or keys[pygame.K_LEFT]:
@@ -755,6 +839,27 @@ class DeliverySequence:
         tc = (0, 255, 100) if self._aligned else ((0, 200, 80) if remain > 2 else (255, 120, 0))
         label = "ALIGNED  ·  LOCK IMMINENT" if self._aligned else f"ALIGN IN  {remain:.1f}s"
         surface.blit(f.render(label, True, tc), (W - 260, 12))
+
+        # Aliveness G.2 — Dock Control radio caption (distorted blue/red text).
+        if self._dock_control_msg and self._dock_control_alpha > 0:
+            f_rad = get_font(11, bold=True)
+            colour_base = (200, 60, 50) if self._dock_irregularity else (60, 180, 220)
+            jitter_y = int(math.sin(t * 28.0) * 1.5)
+            cap = f_rad.render(self._dock_control_msg, True, colour_base)
+            ov  = pygame.Surface(cap.get_size(), pygame.SRCALPHA)
+            ov.blit(cap, (0, 0))
+            ov.set_alpha(int(255 * self._dock_control_alpha))
+            cx_msg = W // 2 - cap.get_width() // 2
+            surface.blit(ov, (cx_msg, 44 + jitter_y))
+            # static scanline above/below
+            sl_alpha = int(80 * self._dock_control_alpha)
+            for dy in (-2, cap.get_height() + 1):
+                pygame.draw.line(surface,
+                                 (colour_base[0], colour_base[1],
+                                  colour_base[2], sl_alpha),
+                                 (cx_msg, 44 + jitter_y + dy),
+                                 (cx_msg + cap.get_width(),
+                                  44 + jitter_y + dy), 1)
         # Angle indicator bar
         bar_cx = W // 2
         bar_w  = 200
@@ -891,13 +996,19 @@ class DeliverySequence:
     def _update_beat3(self, dt: float):
         self._clamp_anim_t += dt
         if self._clamp_anim_t >= 1.8 and self._run is None:
-            # Fire Bax landing line once
-            bus.emit(EVT_BAX_SPEAK, line=random.choice(_BAX_LAND_SMOOTH
-                     if self._land_score == 2 else _BAX_LAND_ROUGH))
+            # Aliveness G.5 — per-chapter dock wind-down line first; fall back
+            # to the legacy land tone if no chapter line is defined.
+            wind_pool = _DOCK_WIND_DOWN_BY_CHAPTER.get(self.chapter)
+            if wind_pool:
+                bus.emit(EVT_BAX_SPEAK, line=random.choice(wind_pool))
+            else:
+                bus.emit(EVT_BAX_SPEAK, line=random.choice(_BAX_LAND_SMOOTH
+                         if self._land_score == 2 else _BAX_LAND_ROUGH))
             self._run = make_corridor(
                 self.chapter,
                 hardcore=bool(getattr(self.meta, "is_hardcore", False)),
                 meta=self.meta,
+                cargo=self._cargo_for_run,
             )
         if self._clamp_anim_t >= _BEAT3_DURATION:
             self._t     = 0.0
@@ -1219,6 +1330,11 @@ class DeliverySequence:
         pygame.draw.polygon(surface, (20, 200, 200), ship_pts)
         pygame.draw.polygon(surface, (0, 255, 240), ship_pts, 1)
 
+        # Aliveness G.4 — landing damage echo: critical hull → sparks, smoke,
+        # leaking atmosphere, dock crew silhouettes scrambling away.
+        if self._land_hull_pct < 0.30:
+            self._draw_landing_damage_echo(surface, W, H, t, cx, pad_y)
+
         # Vapor burst at hull contact points — fires first 1.5s of beat3
         if t < 1.5:
             contact_y = pad_y + 1
@@ -1250,6 +1366,11 @@ class DeliverySequence:
             ds  = f.render("DOCKED", True, (0, pul, int(pul * 0.4)))
             surface.blit(ds, (cx - ds.get_width() // 2, H // 2 - 20))
 
+        # Aliveness G.3 — cargo offload glimpse. After clamps engage (t>2.5),
+        # tiny dock workers carry the cargo silhouette away from the pad.
+        if t > 2.5 and t < 4.8:
+            self._draw_offload_glimpse(surface, W, H, t, cx, pad_y)
+
         # Scoring hint
         if self._dock_bonus_cr > 0:
             bs = fsm2.render(f"PERFECT DOCK  +{self._dock_bonus_cr} cr", True, (0, 240, 100))
@@ -1265,6 +1386,117 @@ class DeliverySequence:
             fade.fill((0, 0, 0))
             fade.set_alpha(min(255, alpha))
             surface.blit(fade, (0, 0))
+
+    # ── Aliveness G.3 / G.4 — Beat 3 visuals ──────────────────────────────
+    def _draw_offload_glimpse(self, surface, W, H, t, ship_cx, pad_y):
+        """G.3 — two stylised dock workers carrying the cargo silhouette
+        away from the pad. ~2.3s window. Cargo shape varies by cargo type
+        so the delivery feels tangible."""
+        progress = min(1.0, (t - 2.5) / 2.3)   # 0..1
+        # Two workers walk left-to-right across the bay, holding the cargo
+        # between them. Start near the pad and end past the right edge.
+        start_x = ship_cx + 22
+        end_x   = ship_cx + 160
+        wx_mid  = int(start_x + (end_x - start_x) * progress)
+        wy      = pad_y + 18
+        bob     = int(math.sin(t * 10.0) * 1.5)
+        # Worker 1 (lead)
+        self._draw_dock_worker(surface, wx_mid + 14, wy + bob, mirrored=False)
+        # Worker 2 (trail, slightly behind)
+        self._draw_dock_worker(surface, wx_mid - 14, wy - bob, mirrored=True)
+        # Cargo silhouette between them
+        cargo_kind = "box"
+        if self._cargo_for_run is not None:
+            cargo_kind = type(self._cargo_for_run).__name__
+        self._draw_cargo_silhouette(surface, wx_mid, wy - 4, cargo_kind)
+        # Subtle "TRANSFER" badge at the top of the bay
+        if progress < 0.85:
+            fs = get_font(8, bold=True)
+            badge = fs.render("CARGO TRANSFER", True, (60, 160, 200))
+            bx = wx_mid - badge.get_width() // 2
+            by = wy - 26
+            surface.blit(badge, (bx, by))
+
+    @staticmethod
+    def _draw_dock_worker(surface, x, y, mirrored=False):
+        col_body   = (180, 200, 70)   # hi-vis vest
+        col_helmet = (220, 220, 220)
+        # Head + helmet
+        pygame.draw.circle(surface, col_helmet, (x, y - 14), 4)
+        # Body
+        pygame.draw.rect(surface, col_body, (x - 3, y - 10, 6, 12))
+        # Legs (alt step)
+        leg_off = -2 if mirrored else 2
+        pygame.draw.line(surface, (40, 60, 30),
+                         (x - 1, y + 2), (x - 1 - leg_off, y + 8), 2)
+        pygame.draw.line(surface, (40, 60, 30),
+                         (x + 1, y + 2), (x + 1 + leg_off, y + 8), 2)
+
+    @staticmethod
+    def _draw_cargo_silhouette(surface, x, y, kind):
+        kind_l = (kind or "").lower()
+        if "archive" in kind_l:
+            # Vinyl crate
+            pygame.draw.rect(surface, (110, 60, 30), (x - 10, y - 6, 20, 12))
+            pygame.draw.line(surface, (220, 180, 80),
+                             (x - 8, y - 2), (x + 8, y - 2), 1)
+            pygame.draw.line(surface, (220, 180, 80),
+                             (x - 8, y + 2), (x + 8, y + 2), 1)
+        elif "shroom" in kind_l:
+            # Bio-canister with a fungal cap
+            pygame.draw.rect(surface, (50, 90, 80), (x - 6, y - 6, 12, 12))
+            pygame.draw.ellipse(surface, (180, 80, 200), (x - 8, y - 12, 16, 7))
+        elif "paperwork" in kind_l or "sentient" in kind_l:
+            # Tied bundle of files
+            pygame.draw.rect(surface, (220, 200, 140), (x - 9, y - 6, 18, 12))
+            pygame.draw.line(surface, (60, 40, 20),
+                             (x - 9, y - 6), (x + 9, y + 6), 1)
+            pygame.draw.line(surface, (60, 40, 20),
+                             (x - 9, y + 6), (x + 9, y - 6), 1)
+        elif "vip" in kind_l or "schrodinger" in kind_l:
+            # Sealed black box (don't look inside)
+            pygame.draw.rect(surface, (16, 16, 16), (x - 7, y - 6, 14, 12))
+            pygame.draw.rect(surface, (220, 160, 40), (x - 7, y - 6, 14, 12), 1)
+        else:
+            pygame.draw.rect(surface, (130, 100, 60), (x - 8, y - 5, 16, 10))
+
+    def _draw_landing_damage_echo(self, surface, W, H, t, ship_cx, pad_y):
+        """G.4 — sparks/smoke/leaking atmosphere/crew backing away when the
+        ship hits the pad under 30% hull."""
+        # Smoke plume rising from hull contact points
+        for ox in (-10, 0, 10):
+            for k in range(4):
+                k_t = ((t * 1.8 + k * 0.25 + ox * 0.07) % 1.0)
+                sx = ship_cx + ox + int(math.sin(k_t * 6.28 + ox) * 4)
+                sy = pad_y - int(k_t * 36)
+                a  = int(160 * (1.0 - k_t))
+                r  = max(1, int(4 * (1.0 - k_t) + 1))
+                sm = pygame.Surface((r * 2 + 4, r * 2 + 4), pygame.SRCALPHA)
+                pygame.draw.circle(sm, (60, 60, 60, a), (r + 2, r + 2), r)
+                surface.blit(sm, (sx - r - 2, sy - r - 2))
+        # Sparks shooting outward in random arcs
+        rng = random.Random(int(t * 60))
+        for _ in range(8):
+            ang = rng.uniform(-math.pi * 0.8, -math.pi * 0.2)
+            d   = rng.uniform(8, 36)
+            sx  = ship_cx + int(math.cos(ang) * d)
+            sy  = pad_y + int(math.sin(ang) * d)
+            pygame.draw.line(surface, (255, 200, 80),
+                             (sx, sy), (sx + rng.randint(-3, 3),
+                                         sy + rng.randint(-3, 3)), 1)
+        # Crew silhouettes backing away from the pad on both sides.
+        retreat = min(1.0, t / 2.5)
+        for sign in (-1, 1):
+            ox = sign * int(60 + 60 * retreat)
+            self._draw_dock_worker(surface,
+                                   ship_cx + ox, pad_y + 16,
+                                   mirrored=(sign < 0))
+        # "STAND CLEAR" warning text
+        if t > 0.6:
+            fs = get_font(10, bold=True)
+            warn_col = (220, 80, 60) if int(t * 6) % 2 else (180, 40, 30)
+            warn = fs.render("STAND CLEAR — HULL UNSTABLE", True, warn_col)
+            surface.blit(warn, (ship_cx - warn.get_width() // 2, pad_y - 56))
 
     # ── Phase: Run ────────────────────────────────────────────────────────
     def _update_run(self, dt: float):

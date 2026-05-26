@@ -14,6 +14,7 @@ from delivery.corridor.elements import (
     BossRoomTrigger, StealthZone, SporeZone,
     SteamVent, Tripwire, SecurityBeam,
     BossRoomActor, boss_actor_mycelium_chamber,
+    WallNote, Shortcut,
     CORRIDOR_W, CORRIDOR_H, FLOOR_Y, CEIL_Y, PLAYER_H,
 )
 from delivery.corridor.base import Room, Corridor
@@ -407,6 +408,15 @@ def build() -> Corridor:
             "You're carrying growth material. Please — be careful with it. Are you... doing okay?",
             _VALERIA_RESPONSES,
         ),
+        # Aliveness G.6 — lore: Mira Voss's research note
+        WallNote(740, CEIL_Y + 80,
+                 text=("VOSS LAB NOTE 4: Subjects exhibit 'epistemic feedback' — "
+                       "the shrooms learn what you believe about them. "
+                       "Bax: ...Don't think anything specific just now, courier.")),
+        # Aliveness G.7 — Marrow's shortcut: she leaves a flyer.
+        Shortcut(800, skip_to_x=870, cost=250,
+                 npc_id="marrow",
+                 flavour="Marrow's flyer's still pinned here — 'WAY OUT, ASK BAX.'"),
         Checkpoint(880),
     ]
     room1 = Room(

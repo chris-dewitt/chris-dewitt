@@ -23,7 +23,8 @@ from core.event_bus import (bus, Subscriber, EVT_HULL_DAMAGE, EVT_HULL_CRITICAL,
                              EVT_DOCK_APPROACH, EVT_DOCK_PERFECT, EVT_DOCK_ROUGH,
                              EVT_CLOSE_CALL, EVT_SKILL_MANEUVER,
                              EVT_LONG_FIGHT_SURVIVED, EVT_FIRST_TETHER_SNAP,
-                             EVT_TERMINAL_OPEN, EVT_UNLOCK_EARNED,
+                             EVT_TERMINAL_OPEN, EVT_TERMINAL_CLOSE,
+                             EVT_UNLOCK_EARNED,
                              EVT_DEBT_UPDATE, EVT_RUN_END, EVT_DELIVERY_DONE)
 
 _IDLE = [
@@ -458,6 +459,175 @@ _DOCK_ROUGH = [
     "Rough. We'll get the next one. Or the one after. Or never. We'll see.",
 ]
 
+# ──────────────────────────────────────────────────────────────────────
+# Aliveness Phase F — Bax Depth
+# ──────────────────────────────────────────────────────────────────────
+
+# F.1 — Silence breaker. After 20s with no priority event AND no contextual
+# line firing, Bax fills the dead air with one of these. Not as flashy as
+# _IDLE; specifically room-filler / one-droid-asides.
+_SILENCE_BREAKER = [
+    "...still here, mate. Just so you know.",
+    "Hmm. (That's a thinking 'hmm.' Don't read into it.)",
+    "You ever wonder if the void's bored of us? Just a thought.",
+    "I was going to say something. Lost it. It'll come back. They always do.",
+    "*low harmonica fragment, two notes, then nothin'*",
+    "Quietest sector I've been in this week. Don't trust it.",
+    "I'm allowed to be quiet too, y'know. ...alright, fine. SOMETHING'S happening eventually.",
+    "Tell you what — when this is over, we should take a sector off. I won't but we should.",
+    "Scanners say nothing. They lie sometimes. Mostly they don't. Mostly.",
+    "I've been doing this dance since before clones were standard issue. Did I mention that? Probably.",
+    "Just enjoying the view. There's no view. Enjoying the lack of view.",
+    "Right. Carry on, then.",
+]
+
+# F.2 — Cargo opinions: one-shot per cargo, per run. Spoken on first sector start.
+_CARGO_OPINIONS: dict[str, str] = {
+    "AcousticArchive":        "Acoustic Archive on board. Forty thousand banned tracks. "
+                              "If we get stopped, play the most boring one first.",
+    "EpistemologicalShrooms": "Shrooms. Lovely. They're already trying to convince me "
+                              "the dashboard is a friend. I am being firm with them.",
+    "SentientPaperwork":      "Sentient paperwork. The forms are filing themselves. "
+                              "If they file ME, I'm filing a grievance.",
+    "SchrodingerVIP":         "The VIP. Don't look in the back. Either state is fine "
+                              "until delivery. I am not looking. I am NOT.",
+}
+
+# F.3 — Near-miss commentary, tiered by distance.
+_NEAR_MISS_FAR = [
+    "Bit close. Felt that. Carry on.",
+    "Tight gap. Nicely done. Don't repeat it.",
+    "Squeaked past. Not bad.",
+]
+_NEAR_MISS_CLOSE = [
+    "Mate. That was tight. Properly tight.",
+    "I am updating my will. We're fine. But I am updating it.",
+    "Felt the wind off that. Almost.",
+]
+_NEAR_MISS_DEADLY = [
+    "...don't do that again.",
+    "...",
+    "I'm not gonna say anything. Just — don't.",
+]
+
+# F.5 — "Bax learns the player" — fires once per run after pattern detected.
+_PLAYER_STYLE_LINES: dict[str, list[str]] = {
+    "bribe": [
+        "You always go for the bribe. Wonder if you'll ever try somethin' different. "
+        "Just sayin'. The Union likes a creative courier.",
+        "Another bribe run, eh? Cheap, effective, predictable. Two out of three's not bad.",
+    ],
+    "exploit": [
+        "Right — every terminal, it's straight to the exploits with you. "
+        "I respect it. The Union respects it less.",
+        "You and your SQL injections. I've started a folder. Top hits.",
+    ],
+    "sympathy": [
+        "You always TALK to 'em. Most couriers don't. "
+        "Most couriers also don't make it past sector three.",
+        "Sympathy angle again. You're a soft touch with edges. Works more than it should.",
+    ],
+    "hostile": [
+        "Right — hostile interview again. Effective. Loud. Memorable. "
+        "Local 404 has your face on a wall, mate.",
+        "Threatening the terminal again. Bold choice. Consistent. Possibly unwell.",
+    ],
+    "paid": [
+        "Just paying everyone, are we? Solves problems, generates new ones. "
+        "Specifically: us being broke.",
+        "Pay 'em and move. Honest work. Expensive honest work.",
+    ],
+}
+
+# F.6 — NPC recognition, keyed by clone_count tier. Bax voices the line on
+# first encounter of an NPC in a clone tier so it surfaces in flight (not
+# in a terminal — Bax has no comms inside a terminal).
+_NPC_RECOGNITION: dict[str, dict[int, list[str]]] = {
+    "gary": {
+        3:  ["Gary AGAIN. He's got a thing about you. You should be flattered. "
+             "Or worried. Probably worried."],
+        10: ["Gary on the comm. He's stopped pretending he doesn't know your name. "
+             "You're a recurring entry in his quarterly projections now."],
+    },
+    "kress": {
+        3:  ["Kress, third time. He's starting to sound less surprised. "
+             "That's intimacy in this business."],
+        10: ["Kress acts like he hates you. He's been answering on the first ring "
+             "for ten clones now. Read between the static."],
+    },
+    "sandra": {
+        3:  ["Sandra's seen you before. She's noticed. She doesn't say anything. "
+             "She just NOTICES."],
+        10: ["Right — Sandra's done with the politeness. After ten clones she's "
+             "actually annoyed. That's a milestone."],
+    },
+}
+
+# F.7 — Sector theme entry commentary, first-time-seen per save.
+_THEME_OBSERVATIONS: dict[str, list[str]] = {
+    "compliance":         [
+        "Compliance Zone. Vanilla flight. No surprises. ...statistically.",
+    ],
+    "wreckage_belt":      [
+        "Wreckage Belt. Bone-yard sector. Every shadow is somebody's bad day.",
+    ],
+    "industrial_graveyard": [
+        "Industrial Graveyard. Dead station ahead. Don't read the manifest plates. "
+        "They'll know who they used to be.",
+    ],
+    "junk_belt":          [
+        "Junk Belt. I've got sentimental attachment to this trash. Don't ask.",
+    ],
+    "mine_strip":         [
+        "Mine Strip. Amber beacons everywhere. Beacons are warnings. Warnings are warnings.",
+    ],
+    "frozen_trail":       [
+        "Frozen Trail. Instruments go funny out 'ere. It's the ice crystals. "
+        "Or ghosts. I lean ghosts.",
+    ],
+    "flare_corridor":     [
+        "Flare Corridor. Solar weather. Eyes on the readouts when the sky goes orange.",
+    ],
+    "toll_authority":     [
+        "Toll Authority. Some bored gate clerk's about to demand fifteen 'undred credits. "
+        "He hates 'is job. Use that.",
+    ],
+}
+
+# G.8 — Bax in the corridor: separate "unease" register. He's a ship system;
+# the corridor is wrong for him. Fires occasionally during corridor running.
+_CORRIDOR_UNEASE = [
+    "Right, the good news is I can still reach you. Bad news is I don't like how.",
+    "Comm's holding. ...this far from the dash, it really shouldn't be. Just sayin'.",
+    "I'm patched through the station's own circuitry to talk to you. "
+    "I don't trust station circuitry. Move quick.",
+    "The signal's coming back at me weird in here. Be quick, courier. Be quick.",
+    "Hate this. I'm a flight system. This is a building. It's WRONG.",
+    "If I drop out, keep moving. Don't wait. I'll find you on the other side.",
+    "Air gap's playing havoc with me uplink. Just — don't dawdle, yeah?",
+]
+
+# G.5 — Per-chapter dock wind-down (reflective, mid-Beat-3). Replaces or
+# augments the generic land lines. Fires after touchdown clamps engage.
+_DOCK_WIND_DOWN: dict[int, list[str]] = {
+    1: [
+        "Chapter one, in the bag. The archive's home. We did our bit. "
+        "...feels weird to say 'we did our bit' and have it be true. Get some rest.",
+    ],
+    2: [
+        "Sector five clean. Lungs probably fine. Cargo's somebody else's problem now. "
+        "Tomorrow we do this again. Of course we do.",
+    ],
+    3: [
+        "Paperwork's filed. The forms are out of our hands and into the system. "
+        "The system's never satisfied. But we're done. For tonight.",
+    ],
+    4: [
+        "Box delivered. Observed. Sealed. Whatever was in there is settled now. "
+        "Probably. We're alive. That's a result. Enjoy it.",
+    ],
+}
+
 
 class Bax(Subscriber):
     """
@@ -509,6 +679,23 @@ class Bax(Subscriber):
 
         # Epic 11.4 — Bax NPC opinions: fired-once per (npc_key, chapter)
         self._opinion_fired: set[tuple[str, int]] = set()
+
+        # ── Aliveness Phase F ─────────────────────────────────────────
+        # F.1 silence breaker: tracks time since any Bax line or priority
+        # event so dead air can be filled.
+        self._silence_t        = 0.0
+        self._silence_threshold = 20.0
+        # F.2 cargo opinions: one per cargo per run.
+        self._cargo_opinion_spoken: set[str] = set()
+        # F.4 auto-harmonica: one-shot at <10% hull per run.
+        self._auto_harm_fired  = False
+        # F.5 player-style: lazily fired once per run, deferred so it doesn't
+        # collide with the clone-count run-start line.
+        self._player_style_fired = False
+        self._player_style_pending_t = 0.0   # seconds until queued style line fires
+        self._player_style_pending_line: str | None = None
+        # F.6 NPC recognition: fired-once per (npc_key, tier).
+        self._npc_recognition_fired: set[tuple[str, int]] = set()
 
         self._wire_events()
 
@@ -577,6 +764,8 @@ class Bax(Subscriber):
         bus.subscribe(EVT_LONG_FIGHT_SURVIVED, self._on_long_fight_survived)
         bus.subscribe(EVT_FIRST_TETHER_SNAP,   self._on_first_tether_snap)
         bus.subscribe(EVT_TERMINAL_OPEN,       self._on_terminal_open)
+        # F.5 — observe terminal outcomes to learn player style
+        bus.subscribe(EVT_TERMINAL_CLOSE,      self._on_terminal_close)
         bus.subscribe(EVT_UNLOCK_EARNED,       self._on_unlock_earned)
         # Epic 13.4 / #21 — theme deepening hooks
         bus.subscribe(EVT_DEBT_UPDATE,         self._on_debt_update_theme)
@@ -591,6 +780,8 @@ class Bax(Subscriber):
         self._ctx_cd   = max(0.0, self._ctx_cd   - dt)
         self._grace_t  = max(0.0, self._grace_t  - dt)
         self._sustained_cd = max(0.0, self._sustained_cd - dt)
+        # F.1 — track silent stretch
+        self._silence_t += dt
 
         # Ambient idle chatter
         if self._idle_cd <= 0:
@@ -601,11 +792,28 @@ class Bax(Subscriber):
         if self._ctx_cd <= 0 and self._grace_t <= 0:
             self._contextual()
 
+        # F.1 — silence breaker: 20s of nothing → fill the dead air.
+        if (self._silence_t >= self._silence_threshold
+                and self._speak_cd <= 0
+                and self._grace_t <= 0):
+            self.speak(self._no_repeat_pick("silence_breaker", _SILENCE_BREAKER))
+            self._silence_t = 0.0
+
+        # F.5 — deferred player-style line lands ~6s after run start.
+        if self._player_style_pending_line is not None:
+            self._player_style_pending_t -= dt
+            if self._player_style_pending_t <= 0 and self._speak_cd <= 0:
+                line = self._player_style_pending_line
+                self._player_style_pending_line = None
+                self.speak(line)
+
         # Panic check — detect crossing below 10% hull
         hull_pct = getattr(self.ship, 'hull_pct', 1.0)
         if hull_pct < 0.10 and self._last_hull_pct >= 0.10:
             if self._ctx_ok("panic_hull", 30.0):
                 self.speak(self._no_repeat_pick("panic_hull", _PANIC_UNDER_10_HULL))
+            # F.4 — auto-harmonica at first <10% crossing per run.
+            self._maybe_auto_harmonica()
         self._last_hull_pct = hull_pct
 
     def _contextual(self):
@@ -647,6 +855,8 @@ class Bax(Subscriber):
         self._next_mode = "standard"
         bus.emit(EVT_BAX_SPEAK, line=line, mode=mode)
         self._speak_cd = 3.2
+        # F.1 — successful speak resets the silence-breaker timer.
+        self._silence_t = 0.0
 
     # ------------------------------------------------------------------
     def _on_hull_damage(self, amount, **_):
@@ -863,6 +1073,12 @@ class Bax(Subscriber):
         self._run_slingshots   = 0
         self._barge_kills_run  = 0
         self._thruster_overheat_spoken = False
+        # Aliveness Phase F — per-run reset
+        self._cargo_opinion_spoken.clear()
+        self._auto_harm_fired   = False
+        self._player_style_fired = False
+        # F.5 — drop a one-shot "I've noticed your pattern" line on run start.
+        self._maybe_speak_player_style()
         n = getattr(self._meta, "clone_count", 0)
         if n > 1:
             line = self._no_repeat_pick("run_start", [
@@ -946,8 +1162,28 @@ class Bax(Subscriber):
             "Our odds are 'possible'. That's the best I've got. GO.",
         ]))
 
-    def _on_sector_start(self, sector_num=1, cargo_type=None, **_):
+    def _on_sector_start(self, sector_num=1, cargo_type=None, theme="", **_):
         self._sector_first_kill = False
+        # F.2 — first-mention cargo opinion (sector 1 of run).
+        if sector_num == 1 and cargo_type and cargo_type not in self._cargo_opinion_spoken:
+            opinion = _CARGO_OPINIONS.get(cargo_type)
+            if opinion:
+                self._cargo_opinion_spoken.add(cargo_type)
+                bus.emit(EVT_BAX_SPEAK, line=opinion)
+                self._speak_cd = 3.2
+                self._silence_t = 0.0
+                return
+        # F.7 — first-time theme observation, persists across runs.
+        theme_norm = (theme or "").strip().lower()
+        if theme_norm and self._meta is not None:
+            pool = _THEME_OBSERVATIONS.get(theme_norm)
+            if pool and not self._meta.has_seen_theme(theme_norm):
+                self._meta.mark_theme_seen(theme_norm)
+                bus.emit(EVT_BAX_SPEAK, line=self._no_repeat_pick(
+                    f"theme_{theme_norm}", pool))
+                self._speak_cd = 3.2
+                self._silence_t = 0.0
+                return
         # Epic 11.3 — past-run reference: if player has died on this sector before,
         # comment on the pattern. The bax_context is plumbed via run_context to
         # NPCs, but we also read it directly from a parent reference if set.
@@ -1000,7 +1236,13 @@ class Bax(Subscriber):
             self.speak(self._no_repeat_pick("barge_destroyed", _BARGE_DESTROYED))
 
     def _on_corridor_run(self, **_):
-        if self._ctx_ok("corridor_run", 8.0):
+        if not self._ctx_ok("corridor_run", 8.0):
+            return
+        # G.8 — about a third of corridor-run lines should carry unease so
+        # Bax actually feels uncomfortable being out of the cockpit.
+        if random.random() < 0.40:
+            self.speak(self._no_repeat_pick("corridor_unease", _CORRIDOR_UNEASE))
+        else:
             self.speak(self._no_repeat_pick("corridor_run", _CORRIDOR_RUNNING))
 
     def _on_corridor_jump(self, **_):
@@ -1024,14 +1266,24 @@ class Bax(Subscriber):
 
     # ── Epic 11.2 — skill reaction handlers ──────────────────────────────
     def _on_close_call(self, distance=0.0, **_):
-        if not self._ctx_ok("close_call", 18.0):
+        # F.3 — scale reaction by miss distance.
+        # 30–60 px = far, 10–30 = close, <10 = deadly (slight silence + warning).
+        try:
+            d = float(distance)
+        except (TypeError, ValueError):
+            d = 99.0
+        if d < 5.0:
+            pool_name, pool = "near_miss_deadly", _NEAR_MISS_DEADLY
+            cd = 30.0
+        elif d < 15.0:
+            pool_name, pool = "near_miss_close", _NEAR_MISS_CLOSE
+            cd = 22.0
+        else:
+            pool_name, pool = "near_miss_far", _NEAR_MISS_FAR
+            cd = 18.0
+        if not self._ctx_ok(pool_name, cd):
             return
-        self.speak(self._no_repeat_pick("close_call", [
-            "That one went right past your ear. Good LORD.",
-            f"Felt the wind off that — {distance:.0f} metres if I'm generous.",
-            "Bit close, mate. Bit close. Did NOT enjoy that.",
-            "I am updating my will. We're fine. But I'm updating it.",
-        ]))
+        self.speak(self._no_repeat_pick(pool_name, pool))
 
     def _on_skill_maneuver(self, **_):
         if not self._ctx_ok("skill_maneuver", 22.0):
@@ -1146,6 +1398,98 @@ class Bax(Subscriber):
         # Slight delay-then-speak so the delivery-celebration line lands first.
         self.speak(random.choice(pool))
 
+    # ── Aliveness Phase F helpers ────────────────────────────────────────
+    def _maybe_speak_player_style(self) -> None:
+        """F.5 — queue a one-shot 'I've noticed your pattern' line.
+        Deferred ~6s so it doesn't collide with the clone-count run-start line.
+        """
+        if self._player_style_fired or self._meta is None:
+            return
+        style = self._meta.dominant_player_style()
+        pool = _PLAYER_STYLE_LINES.get(style)
+        if not pool:
+            return
+        self._player_style_fired = True
+        self._player_style_pending_line = self._no_repeat_pick(
+            f"player_style_{style}", pool)
+        self._player_style_pending_t = 6.0
+
+    def _maybe_auto_harmonica(self) -> None:
+        """F.4 — first time hull dips under 10% per run, Bax plays a few notes."""
+        if self._auto_harm_fired:
+            return
+        self._auto_harm_fired = True
+        # Hook the existing harmonica voice without forcing the heal session
+        # (which is H-keyed and player-driven). Audio side picks this up via
+        # EVT_BAX_HARMONICA — if audio doesn't handle it, the line is the
+        # signature beat. Either way Bax is heard.
+        from core.event_bus import bus as _bus
+        try:
+            from core.event_bus import EVT_BAX_HARMONICA   # type: ignore
+            _bus.emit(EVT_BAX_HARMONICA, reason="hull_panic")
+        except ImportError:
+            pass
+        self.speak(self._no_repeat_pick("auto_harm", [
+            "*Bax pulls a harmonica out of nowhere and plays four mournful notes.* "
+            "...alright. Now do somethin' clever.",
+            "*low harmonica wail*  ...just settin' the mood, mate. The mood is 'last sector.'",
+            "*two slow harmonica notes*  ...if this is it, I want it on the record.",
+        ]))
+
+    # ── F.5 — terminal close: classify path → bump player_style counter ──
+    _STYLE_KEYWORDS: tuple[tuple[tuple[str, ...], str], ...] = (
+        (("BRIBE", "PAY", "PAID", "MONEY", "CREDITS"), "bribe"),
+        (("EXPLOIT", "SQL", "INJECT", "PARADOX", "QUANTUM", "BUFFER",
+          "ZERO-DAY", "ZERO DAY", "OVERFLOW"), "exploit"),
+        (("SYMPATHY", "EMPATHY", "FEEL", "HISTORY", "GARY HISTORY"), "sympathy"),
+        (("THREAT", "HOSTILE", "DEMAND", "BLACKMAIL"), "hostile"),
+    )
+
+    def _classify_style(self, path: str, outcome: str) -> str:
+        if not path:
+            return ""
+        path_u = path.upper()
+        for keywords, style in self._STYLE_KEYWORDS:
+            for kw in keywords:
+                if kw in path_u:
+                    return style
+        # Generic "Local 404 was paid" fallback when only credits matter.
+        if outcome and "release" in str(outcome).lower():
+            return "paid"
+        return ""
+
+    def _on_terminal_close(self, outcome="", path="", npc="", **_):
+        if self._meta is None:
+            return
+        style = self._classify_style(str(path or ""), str(outcome or ""))
+        if style:
+            self._meta.increment_player_style(style)
+
+    def _maybe_speak_npc_recognition(self, npc_id: str) -> bool:
+        """F.6 — fire a recognition line based on clone tier. Returns True if fired."""
+        if not npc_id or self._meta is None:
+            return False
+        pools = _NPC_RECOGNITION.get(npc_id)
+        if not pools:
+            return False
+        clones = int(getattr(self._meta, "clone_count", 0) or 0)
+        # Pick the highest tier the player has reached.
+        tier = 0
+        for threshold in sorted(pools.keys()):
+            if clones >= threshold:
+                tier = threshold
+        if tier == 0:
+            return False
+        key = (npc_id, tier)
+        if key in self._npc_recognition_fired:
+            return False
+        self._npc_recognition_fired.add(key)
+        bus.emit(EVT_BAX_SPEAK, line=self._no_repeat_pick(
+            f"npc_rec_{npc_id}_{tier}", pools[tier]))
+        self._speak_cd = 3.2
+        self._silence_t = 0.0
+        return True
+
     # ── Epic 11.4 — Bax opinions on NPCs ─────────────────────────────────
     # Fires once per (npc_key, chapter) on terminal open. Pre-load lines
     # the player would actually hear before a conversation starts.
@@ -1225,6 +1569,11 @@ class Bax(Subscriber):
             if npc_key in key:
                 key = npc_key
                 break
+        # F.6 — bump persistent encounter counter + possibly fire a
+        # recognition line BEFORE the opinion-once line.
+        if self._meta is not None:
+            self._meta.increment_npc_encounter(key)
+        recognised = self._maybe_speak_npc_recognition(key)
         opinions = self._NPC_OPINIONS.get(key)
         if not opinions:
             return
@@ -1236,6 +1585,9 @@ class Bax(Subscriber):
         if (key, chapter) in fired:
             return
         fired.add((key, chapter))
+        # If we just fired a recognition line, give it room before opinion.
+        if recognised:
+            return
         # Speak via priority slot — don't wait on speak cooldown so the opinion
         # actually lands before the terminal text takes over.
         bus.emit(EVT_BAX_SPEAK, line=self._no_repeat_pick(

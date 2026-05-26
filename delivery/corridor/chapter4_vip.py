@@ -13,6 +13,7 @@ from delivery.corridor.elements import (
     NPCEncounter, Collectible, Secret, Checkpoint, StealthZone,
     BossRoomTrigger, QuantumDoor,
     BossRoomActor, boss_actor_quantum_observation,
+    WallNote, Shortcut,
     CORRIDOR_W, CORRIDOR_H, FLOOR_Y, CEIL_Y, PLAYER_H,
 )
 from delivery.corridor.base import Room, Corridor
@@ -338,6 +339,15 @@ def build() -> Corridor:
         ),
         Secret(480, FLOOR_Y - 70, value=800,
                lore="Guest left this for housekeeping. They were very generous."),
+        # Aliveness G.6 — lore: concierge's hand-written aside
+        WallNote(680, CEIL_Y + 70,
+                 text=("CONCIERGE NOTE: Room 1408 still 'occupied'. Do NOT clean. "
+                       "Do NOT scan. Do NOT mention. Tipping waived in perpetuity. "
+                       "Bax: ...The hotel knows somethin' it shouldn't.")),
+        # Aliveness G.7 — Concierge's staff door shortcut.
+        Shortcut(760, skip_to_x=860, cost=250,
+                 npc_id="concierge",
+                 flavour="The concierge's discrete staff door. Linen smell. Move smartly."),
         Checkpoint(880),   # elevator
     ]
     room1 = Room(

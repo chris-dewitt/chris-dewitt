@@ -40,6 +40,13 @@ class MetaProgression:
         # save so campaign choices do not bleed between save files.
         "lore_progress":      {},
         "npc_state":          {},
+        # ── Aliveness Phase F ──────────────────────────────────────────
+        # F.5 player_style: counters drive "Bax learns the player" lines.
+        "player_style":       {},
+        # F.6 npc_encounters: {npc_id: count} for run-count recognition lines.
+        "npc_encounters":     {},
+        # F.7 themes_seen: list[str] — sector themes Bax has reacted to before.
+        "themes_seen":        [],
     }
 
     def __init__(self, save_path: Path | str | None = None):
@@ -214,6 +221,58 @@ class MetaProgression:
         state[flag] = False
         self.save()
         return True
+
+    # ── Aliveness Phase F — Bax learning + recognition ───────────────────
+    def increment_player_style(self, key: str) -> int:
+        """Phase F.5 — bump a player-behavior counter (bribe/exploit/sympathy/etc.)."""
+        book = self._data.setdefault("player_style", {})
+        book[key] = int(book.get(key, 0)) + 1
+        self.save()
+        return book[key]
+
+    def dominant_player_style(self, min_lead: int = 2) -> str:
+        """Return the dominant style if it's clearly ahead, else ''."""
+        book = self._data.get("player_style", {}) or {}
+        if not book:
+            return ""
+        ranked = sorted(book.items(), key=lambda kv: kv[1], reverse=True)
+        top_key, top_n = ranked[0]
+        if top_n < 3:
+            return ""
+        second_n = ranked[1][1] if len(ranked) > 1 else 0
+        if top_n - second_n < min_lead:
+            return ""
+        return top_key
+
+    @property
+    def player_style(self) -> dict:
+        return dict(self._data.get("player_style", {}) or {})
+
+    def increment_npc_encounter(self, npc_id: str) -> int:
+        """Phase F.6 — count how many times the player has met an NPC."""
+        if not npc_id:
+            return 0
+        book = self._data.setdefault("npc_encounters", {})
+        book[npc_id] = int(book.get(npc_id, 0)) + 1
+        self.save()
+        return book[npc_id]
+
+    def npc_encounter_count(self, npc_id: str) -> int:
+        return int(self._data.get("npc_encounters", {}).get(npc_id, 0))
+
+    def mark_theme_seen(self, theme: str) -> bool:
+        """Phase F.7 — first-time-seen flag for a procedural sector theme."""
+        if not theme:
+            return False
+        seen = self._data.setdefault("themes_seen", [])
+        if theme in seen:
+            return False
+        seen.append(theme)
+        self.save()
+        return True
+
+    def has_seen_theme(self, theme: str) -> bool:
+        return theme in (self._data.get("themes_seen", []) or [])
 
     def record_union_schism(self, side: str, path: str = "") -> bool:
         """Record pressure on Local 404's internal split.
