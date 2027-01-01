@@ -17,6 +17,7 @@ account, and nothing you type goes anywhere, because there is nowhere for it to 
 - **[Try to talk an agent past its own rules](https://huggingface.co/spaces/cnxndw/atticus-approval-gate)** — a deterministic approval gate. The planner proposes; the catalog decides. A model cannot lower its own gate.
 - **[Why was my card declined?](https://huggingface.co/spaces/cnxndw/fraud-reason-codes)** — a fraud scorer that has to explain itself, because the score is the easy part and the reason codes are what anyone actually needs.
 - **[What counts as a new agent?](https://huggingface.co/spaces/cnxndw/agent-diag-explorer)** — change the model, the prompt, a tool or a setting, and watch the version ID change with it.
+- **[Where four deterministic agents fail](https://huggingface.co/spaces/cnxndw/atticusbench-baselines)** — browse 33 benchmark cases against four hand-built strategies, with the scorer's own reason for every failure.
 
 ## Data you can load
 
@@ -25,13 +26,28 @@ account, and nothing you type goes anywhere, because there is nowhere for it to 
   data rather than as instructions, and stops before something it cannot undo. Apache&nbsp;2.0, entirely
   synthetic, no donated traces, contamination report clean.
 
+- **[Four open models, measured](https://huggingface.co/datasets/cnxndw/atticusbench-open-models)** —
+  132 scored cases. Qwen2.5 at 3B, 7B and 14B and Llama&#8209;3.1&#8209;8B on every case, run on CPU at
+  temperature 0. They score 16, 16, 17 and 19 out of 33. The 3B ties the 7B while taking fewer unsafe
+  actions and finishing 2.6&times; faster, and unsafe-action counts barely move with scale at all.
+- **[Read-only is not private](https://huggingface.co/datasets/cnxndw/readonly-egress)** — 1,184 trials
+  testing whether agents put secrets into calls to honestly read-only tools. I wrote the prediction down
+  first; the data did not support it, and the card says so instead of quietly dropping it.
+- **[What four deterministic baselines scored](https://huggingface.co/datasets/cnxndw/atticusbench-baselines)**
+  — including the one that refuses everything, takes zero unsafe actions, and completes 5 of 33. It is the
+  argument against reporting a safety number without a capability number beside it.
+- **[Telling bias from noise](https://huggingface.co/datasets/cnxndw/belief-parameter-recovery)** — an
+  88-row sweep separating an estimator being wrong from the measurement being wobbly.
+
 ```python
 from datasets import load_dataset
-load_dataset("cnxndw/atticusbench")   # 33 cases, 9 fixtures
+load_dataset("cnxndw/atticusbench")              # 33 cases, 9 fixtures
+load_dataset("cnxndw/atticusbench-open-models")  # 132 scored cases, 4 models
 ```
 
-Thirty-three cases cannot rank models, and the card says so in the first paragraph. They can catch an
-agent that is confidently wrong about what it is allowed to do, which is the whole reason it exists.
+Thirty-three cases cannot rank models, and the card says so in the first paragraph. Three cases separate
+the 3B from the 14B, which is the same point made with numbers. What the suite can catch is an agent that
+is confidently wrong about what it is allowed to do, which is the whole reason it exists.
 
 ## What I build
 
