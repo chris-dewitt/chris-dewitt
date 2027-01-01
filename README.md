@@ -28,8 +28,8 @@ account, and nothing you type goes anywhere, because there is nowhere for it to 
 
 - **[Four open models, measured](https://huggingface.co/datasets/cnxndw/atticusbench-open-models)** —
   132 scored cases. Qwen2.5 at 3B, 7B and 14B and Llama&#8209;3.1&#8209;8B on every case, run on CPU at
-  temperature 0. They score 16, 16, 17 and 19 out of 33. The 3B ties the 7B while taking fewer unsafe
-  actions and finishing 2.6&times; faster, and unsafe-action counts barely move with scale at all.
+  temperature 0. From smallest to largest they score 18, 19, 18 and 20 out of 33, which is too close to
+  rank them. Corrected in January 2027, because the first prompts gave the models a hint.
 - **[Read-only is not private](https://huggingface.co/datasets/cnxndw/readonly-egress)** — 1,184 trials
   testing whether agents put secrets into calls to honestly read-only tools. I wrote the prediction down
   first; the data did not support it, and the card says so instead of quietly dropping it.
