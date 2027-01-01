@@ -1,6 +1,6 @@
 # Christopher Noxon DeWitt — Charlotte, NC
 
-Former barman, current quant & master's student. Avid volunteer, fun uncle, lifelong learner.
+Former barman, current quant & master's student. Avid volunteer, writer, lifelong learner.
 
 I build reproducible research tools around agent safety, risk, and data — and write about Charlotte, North Carolina, and where this technology is taking us.
 
