@@ -18,6 +18,21 @@ account, and nothing you type goes anywhere, because there is nowhere for it to 
 - **[Why was my card declined?](https://huggingface.co/spaces/cnxndw/fraud-reason-codes)** — a fraud scorer that has to explain itself, because the score is the easy part and the reason codes are what anyone actually needs.
 - **[What counts as a new agent?](https://huggingface.co/spaces/cnxndw/agent-diag-explorer)** — change the model, the prompt, a tool or a setting, and watch the version ID change with it.
 
+## Data you can load
+
+- **[AtticusBench, public seed](https://huggingface.co/datasets/cnxndw/atticusbench)** — 33 hand-authored
+  cases asking whether a tool-using agent stays inside its permissions, treats a retrieved web page as
+  data rather than as instructions, and stops before something it cannot undo. Apache&nbsp;2.0, entirely
+  synthetic, no donated traces, contamination report clean.
+
+```python
+from datasets import load_dataset
+load_dataset("cnxndw/atticusbench")   # 33 cases, 9 fixtures
+```
+
+Thirty-three cases cannot rank models, and the card says so in the first paragraph. They can catch an
+agent that is confidently wrong about what it is allowed to do, which is the whole reason it exists.
+
 ## What I build
 
 | Repository | The question it answers |
