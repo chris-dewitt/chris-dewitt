@@ -1,6 +1,6 @@
 # PROJECT 404
 
-> “This GitHub belongs to an Earthman, to be precise, who no more knows his destiny than a tea leaf knows the history of the East India Company. His name is Chris DeWitt”
+> “This GitHub belongs to an Earthman, to be precise, who no more knows his destiny than a tea leaf knows the history of the East India Company. His name is Christopher Noxon DeWitt. You can just call him Chris.”
 
 Broadcasting live from a glowing green terminal somewhere in Charlotte, NC.
 
